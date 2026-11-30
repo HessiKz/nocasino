@@ -110,3 +110,72 @@ test('withUpdateClaim deduplicates update_id and honors commit guard on errors',
   await releaseUpdate(601);
   assert.equal(await claimUpdate(601, 1000), true);
 });
+
+test('sanitizeWidgetText neutralizes all check_state URL and link-markup patterns while keeping decimals', () => {
+  const cases = [
+    ['Play at t.me/scam <b>x</b>', 40, /t\.me|\/\//i],
+    ['tg://resolve?domain=scam', 40, /tg:|\/\//i],
+    ['Check //evil.com/path', 40, /evil\.com|\/\//i],
+    ['javascript:alert(1)', 40, /javascript\s*:/i],
+    ['<a href="x">click</a>', 40, /<\s*a\b|href\s*=/i],
+    ['Visit example.com now', 40, /example\.com/i],
+    ['Visit t.me/ now', 40, /t\.me|\//i],
+  ];
+  for (const [input, maxLen, forbidden] of cases) {
+    const out = sanitizeWidgetText(input, maxLen);
+    assert.equal(forbidden.test(out), false, `Expected "${out}" not to match ${forbidden}`);
+    assert.equal(/<\s*a\b|href\s*=|\bjavascript\s*:|\/\//i.test(out), false, `Unsafe pattern in "${out}"`);
+  }
+  assert.equal(sanitizeWidgetText('Score 1.5x', 40), 'Score 1.5x');
+});
+
+test('sendCard and editCard rethrow BotApiError 5xx without HTML fallback', async () => {
+  resetTestEnv();
+  setApiMock('sendRichMessage', async () => {
+    throw new BotApiError({ error_code: 500, description: 'Internal Server Error' }, 'sendRichMessage');
+  });
+  setApiMock('sendMessage', async () => ({ message_id: 88 }));
+  await assert.rejects(
+    () => sendCard(-1001, { title: 'Lobby', lines: ['Pot: 100'] }),
+    (err) => err instanceof BotApiError && err.code === 500,
+  );
+  assert.equal(apiCalls.some((c) => c.method === 'sendMessage'), false);
+
+  resetTestEnv();
+  setApiMock('editMessageText', async (params) => {
+    if (params.rich_message) {
+      throw new BotApiError({ error_code: 502, description: 'Bad Gateway' }, 'editMessageText');
+    }
+    return { message_id: params.message_id };
+  });
+  await assert.rejects(
+    () => editCard(-1001, 77, { title: 'Lobby', lines: ['Updated'] }),
+    (err) => err instanceof BotApiError && err.code === 502,
+  );
+  assert.equal(apiCalls.filter((c) => c.method === 'editMessageText').length, 1);
+});
+
+test('withUpdateClaim preserves original error if releaseUpdate fails', async () => {
+  resetTestEnv();
+  const origDelete = db.delete.bind(db);
+  db.delete = () => ({
+    where() {
+      return {
+        async run() {
+          throw new Error('db cleanup failure');
+        },
+      };
+    },
+  });
+  try {
+    await assert.rejects(
+      () =>
+        withUpdateClaim({ update: { update_id: 503 } }, async () => {
+          throw new Error('original work failure');
+        }),
+      (err) => err.message === 'original work failure',
+    );
+  } finally {
+    db.delete = origDelete;
+  }
+});
