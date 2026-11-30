@@ -7,10 +7,12 @@ import { HTML as FLIP_HTML, ZLIB_BYTES as FLIP_ZLIB } from 'lib/widgets/selftest
 import { HTML as DICE_HTML, ZLIB_BYTES as DICE_ZLIB } from 'lib/widgets/dice';
 import { HTML as SLOTS_HTML, ZLIB_BYTES as SLOTS_ZLIB } from 'lib/widgets/slots';
 import { HTML as BJ_HTML, ZLIB_BYTES as BJ_ZLIB } from 'lib/widgets/blackjack';
+import { HTML as POKER_HTML, ZLIB_BYTES as POKER_ZLIB } from 'lib/widgets/poker';
 import { selftestFlipPlugin } from 'lib/games/selftest-flip';
 import { dicePlugin } from 'lib/games/dice';
 import { slotsPlugin } from 'lib/games/slots';
 import { blackjackPlugin } from 'lib/games/blackjack';
+import { pokerPlugin } from 'lib/games/poker';
 
 function runWidgetCheck(fileOrDash, chatDataObj, stdinText) {
   const args = [
@@ -34,22 +36,26 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   assert.equal(typeof DICE_HTML, 'string');
   assert.equal(typeof SLOTS_HTML, 'string');
   assert.equal(typeof BJ_HTML, 'string');
+  assert.equal(typeof POKER_HTML, 'string');
   assert.equal(HOME_ZLIB > 0 && HOME_ZLIB <= 3800, true, `HOME_ZLIB=${HOME_ZLIB}`);
   assert.equal(FLIP_ZLIB > 0 && FLIP_ZLIB <= 3800, true, `FLIP_ZLIB=${FLIP_ZLIB}`);
   assert.equal(DICE_ZLIB > 0 && DICE_ZLIB <= 3800, true, `DICE_ZLIB=${DICE_ZLIB}`);
   assert.equal(SLOTS_ZLIB > 0 && SLOTS_ZLIB <= 3800, true, `SLOTS_ZLIB=${SLOTS_ZLIB}`);
   assert.equal(BJ_ZLIB > 0 && BJ_ZLIB <= 3800, true, `BJ_ZLIB=${BJ_ZLIB}`);
+  assert.equal(POKER_ZLIB > 0 && POKER_ZLIB <= 3800, true, `POKER_ZLIB=${POKER_ZLIB}`);
   assert.equal(HOME_ZLIB, zlib.deflateSync(Buffer.from(HOME_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(FLIP_ZLIB, zlib.deflateSync(Buffer.from(FLIP_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(DICE_ZLIB, zlib.deflateSync(Buffer.from(DICE_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(SLOTS_ZLIB, zlib.deflateSync(Buffer.from(SLOTS_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(BJ_ZLIB, zlib.deflateSync(Buffer.from(BJ_HTML, 'utf8'), { level: 9 }).length);
+  assert.equal(POKER_ZLIB, zlib.deflateSync(Buffer.from(POKER_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(selftestFlipPlugin.widgetHtml, FLIP_HTML);
   assert.equal(dicePlugin.widgetHtml, null);
   assert.equal(dicePlugin.resultWidgetHtml, DICE_HTML);
   assert.equal(slotsPlugin.widgetHtml, null);
   assert.equal(slotsPlugin.resultWidgetHtml, SLOTS_HTML);
   assert.equal(blackjackPlugin.widgetHtml, BJ_HTML);
+  assert.equal(pokerPlugin.widgetHtml, POKER_HTML);
 
   const sampleHome = {
     n: 'Alex',
@@ -207,5 +213,57 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   assert.match(SLOTS_HTML, /notificationOccurred/);
   assert.match(BJ_HTML, /prefers-reduced-motion/);
   assert.match(BJ_HTML, /notificationOccurred/);
+
+  const samplePokerSolo = {
+    id: 'pk000001',
+    m: 's',
+    ph: 'play',
+    sr: 'fl',
+    b: 20,
+    st: 20,
+    pot: 20,
+    pc: [0, 12],
+    bd: [10, 11, 22],
+    dc: [-1, -1],
+    phn: 'One Pair',
+    dhn: '',
+    op: [],
+    turn: 1,
+    lb: 'Flop',
+    win: null,
+    pay: 0,
+    sh: '0123456789ab',
+    ss: '',
+  };
+  const samplePokerGroup = {
+    id: 'pk000002',
+    m: 'g',
+    ph: 'settled',
+    sr: 'sd',
+    b: 20,
+    st: 40,
+    pot: 120,
+    pc: [0, 13],
+    bd: [12, 25, 38, 9, 10],
+    dc: [-1, -1],
+    phn: 'Full House',
+    dhn: '',
+    op: [
+      { n: 'Bob', f: 0, t: 0, w: 0, c: [5, 18], h: 'Two Pair' },
+      { n: 'Cam', f: 1, t: 0, w: 0, c: [-1, -1] },
+    ],
+    turn: 0,
+    lb: 'Full House',
+    win: 1,
+    pay: 120,
+    sh: '0123456789ab',
+    ss: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+  };
+  runWidgetCheck('widgets-src/poker.html', samplePokerSolo);
+  const pkBuilt = runWidgetCheck('-', samplePokerSolo, POKER_HTML);
+  assert.equal(pkBuilt.stats.compressed_bytes > 0 && pkBuilt.stats.compressed_bytes <= 3800, true);
+  assert.equal(pkBuilt.warnings.length, 0);
+  runWidgetCheck('-', samplePokerGroup, POKER_HTML);
+  assert.match(POKER_HTML, /prefers-reduced-motion/);
 });
 

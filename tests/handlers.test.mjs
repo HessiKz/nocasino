@@ -70,21 +70,36 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
   );
   assert.equal(apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === 31 && /Blackjack/i.test(c.params.caption || '')), true);
 
-  // Home quick-play rows are chunked to max 2 buttons per row
+  // /poker and /holdem shortcuts launch poker solo room
+  apiCalls.length = 0;
+  await messageHandler(
+    { chat: { id: 32, type: 'private' }, from: { id: 32, first_name: 'Eve' }, text: '/poker 25' },
+    { update: { update_id: 7 } },
+  );
+  assert.equal(apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === 32 && /Texas Hold'em/i.test(c.params.caption || '')), true);
+
+  apiCalls.length = 0;
+  await messageHandler(
+    { chat: { id: 33, type: 'private' }, from: { id: 33, first_name: 'Fay' }, text: '/holdem 15' },
+    { update: { update_id: 8 } },
+  );
+  assert.equal(apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === 33 && /Texas Hold'em/i.test(c.params.caption || '')), true);
+
+  // Home quick-play rows form a 2x2 grid (4 visible games, max 2 buttons per row)
   const { buildHomePayload } = await import('lib/home');
   const homePayload = await buildHomePayload(10, { tab: 'h' });
   const quickRows = homePayload.replyMarkup.inline_keyboard.filter((row) =>
     row.some((btn) => btn.callback_data?.startsWith('p:')),
   );
   assert.equal(quickRows.length, 2);
-  assert.equal(quickRows.every((row) => row.length <= 2), true);
+  assert.equal(quickRows.every((row) => row.length === 2), true);
   assert.equal(quickRows.flat().some((b) => b.callback_data === 'p:blackjack:10'), true);
+  assert.equal(quickRows.flat().some((b) => b.callback_data === 'p:poker:10'), true);
 
   // When no visible games are enabled (e.g. hidden flags), /play shows coming-soon message
-  const { getGame } = await import('lib/games/registry');
-  getGame('dice').hidden = true;
-  getGame('slots').hidden = true;
-  getGame('blackjack').hidden = true;
+  const { listVisibleGames } = await import('lib/games/registry');
+  const prevVisible = listVisibleGames();
+  for (const g of prevVisible) g.hidden = true;
   try {
     apiCalls.length = 0;
     await messageHandler(
@@ -93,9 +108,7 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
     );
     assert.equal(apiCalls.some((c) => c.method === 'sendMessage' && /no games/i.test(c.params.text)), true);
   } finally {
-    getGame('dice').hidden = false;
-    getGame('slots').hidden = false;
-    getGame('blackjack').hidden = false;
+    for (const g of prevVisible) g.hidden = false;
   }
 });
 

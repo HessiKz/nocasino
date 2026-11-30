@@ -248,7 +248,7 @@ export default async function (message, ctx) {
         const lines = visible.map((g) => `${g.emoji} ${g.name} (${g.minBet}–${g.maxBet}) · /play ${g.id} ${g.minBet}`);
         const quickButtons = isPrivate
           ? visible.slice(0, 6).map((g) => ({
-              text: `${g.emoji} ${g.id === 'dice' ? 'Dice' : g.id === 'slots' ? 'Slots' : g.id === 'blackjack' ? 'Blackjack' : g.name} (${g.minBet})`,
+              text: `${g.emoji} ${g.id === 'dice' ? 'Dice' : g.id === 'slots' ? 'Slots' : g.id === 'blackjack' ? 'Blackjack' : g.id === 'poker' ? 'Poker' : g.name} (${g.minBet})`,
               callback_data: `p:${g.id}:${g.minBet}`,
               style: 'primary',
             }))
@@ -268,9 +268,9 @@ export default async function (message, ctx) {
       return;
     }
 
-    if (cmd === 'dice' || cmd === 'slots' || cmd === 'blackjack' || cmd === 'bj') {
+    if (cmd === 'dice' || cmd === 'slots' || cmd === 'blackjack' || cmd === 'bj' || cmd === 'poker' || cmd === 'holdem') {
       await launchGameCommand({
-        gameId: cmd === 'bj' ? 'blackjack' : cmd,
+        gameId: cmd === 'bj' ? 'blackjack' : cmd === 'holdem' ? 'poker' : cmd,
         betArg: args[0],
         tgId,
         chatId,

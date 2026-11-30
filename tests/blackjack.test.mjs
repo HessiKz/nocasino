@@ -370,7 +370,7 @@ test('createSoloRoom settles Natural Blackjack immediately and handleRoomAction 
     const lowToast = apiCalls.find((x) => x.method === 'answerCallbackQuery' && x.params.callback_query_id === 'cq-dbl-low');
     assert.ok(lowToast);
     assert.equal(lowToast.params.show_alert, true);
-    assert.equal(lowToast.params.text, 'Not enough credits to double down.');
+    assert.equal(lowToast.params.text, 'Not enough credits for this bet.');
     assert.equal((await getUser(902)).balance, 10);
     const roomAfterFail = await db.select().from(rooms).where(eq(rooms.roomId, rLow.room.roomId)).get();
     assert.equal(roomAfterFail.status, 'active');
