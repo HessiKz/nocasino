@@ -11,6 +11,7 @@ This repository contains the complete design specification, TDD implementation p
    - Telegram HTML Widgets validator & rules: `skills/telegram-widget/SKILL.md` + `scripts/widget.py`
    - Telegram Bot API 10.3/10.4 widgets & rich messages: `skills/telegram-skills/tg-widgets/SKILL.md` + `tg-rich-messages/SKILL.md` + `tg-bot-ops/SKILL.md`
    - Superpowers workflow: `skills/superpowers/skills/`
+4. **Adding New Games (`GamePlugin` & Widget Guide):** [`docs/ADDING_GAMES.md`](docs/ADDING_GAMES.md)
 
 ## Required Execution Workflow
 
