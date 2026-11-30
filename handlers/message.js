@@ -15,13 +15,82 @@ import {
   joinLobby,
   verifyRoom,
 } from 'lib/rooms';
-import { listVisibleGames } from 'lib/games/registry';
+import { getGame, listVisibleGames } from 'lib/games/registry';
 import { safe, getBotUsername, sendCard } from 'lib/telegram';
 import { escapeHtml } from 'lib/sanitize';
 import { ensureBuiltinGames } from 'lib/actions';
 
 function isGroupChat(chat) {
   return chat?.type === 'group' || chat?.type === 'supergroup';
+}
+
+function formatPlayError(reason, plugin) {
+  switch (reason) {
+    case 'invalid_bet':
+      return plugin
+        ? `Invalid bet. Allowed for ${plugin.emoji} ${plugin.name}: ${plugin.minBet}–${plugin.maxBet} credits.`
+        : 'Invalid bet amount.';
+    case 'min_players_not_met':
+      return plugin
+        ? `${plugin.emoji} ${plugin.name} requires at least ${plugin.minPlayers} players (use /play ${plugin.id} in a group).`
+        : 'Cannot play solo.';
+    case 'insufficient_funds':
+      return 'Insufficient credits.';
+    case 'open_room_exists':
+      return 'You already have an open room. Finish or leave it first.';
+    case 'banned':
+      return 'Your account is banned.';
+    default:
+      return `Could not start game (${reason || 'unknown'}).`;
+  }
+}
+
+async function launchGameCommand({ gameId, betArg, tgId, chatId, threadId, isPrivate }) {
+  const plugin = getGame(gameId);
+  if (!plugin || plugin.hidden) {
+    await replyText(chatId, `Unknown game "${gameId}". Use /play to list games.`, threadId);
+    return;
+  }
+
+  let bet = plugin.minBet;
+  if (betArg !== undefined) {
+    const parsedBet = Number(betArg);
+    if (!Number.isSafeInteger(parsedBet)) {
+      await replyText(
+        chatId,
+        `Invalid bet. Usage: /play ${plugin.id} <${plugin.minBet}–${plugin.maxBet}>`,
+        threadId,
+      );
+      return;
+    }
+    bet = parsedBet;
+  }
+
+  if (isPrivate) {
+    const res = await createSoloRoom({ gameId: plugin.id, tgId, bet });
+    if (!res.ok) {
+      await replyText(chatId, formatPlayError(res.reason, plugin), threadId);
+    }
+    return;
+  }
+
+  const res = await createGroupLobby({
+    gameId: plugin.id,
+    hostTgId: tgId,
+    chatId,
+    threadId: threadId ?? null,
+    bet,
+  });
+  if (res.ok) return;
+  if (res.reason === 'dm_required' && res.needsDmUrl) {
+    await replyText(chatId, `Start a DM with the bot first to host ${plugin.emoji} ${plugin.name}.`, threadId, {
+      reply_markup: {
+        inline_keyboard: [[{ text: 'Open Bot DM', url: res.needsDmUrl }]],
+      },
+    });
+    return;
+  }
+  await replyText(chatId, formatPlayError(res.reason, plugin), threadId);
 }
 
 function formatJoinError(reason) {
@@ -154,13 +223,52 @@ export default async function (message, ctx) {
     }
 
     if (cmd === 'play') {
+      if (args.length > 0) {
+        const gameId = args[0].trim().toLowerCase();
+        await launchGameCommand({
+          gameId,
+          betArg: args[1],
+          tgId,
+          chatId,
+          threadId,
+          isPrivate,
+        });
+        markCommitted();
+        return;
+      }
+
       const visible = listVisibleGames();
       if (visible.length === 0) {
         await replyText(chatId, 'No games are enabled yet — coming soon!', threadId);
       } else {
-        const lines = visible.map((g) => `${g.emoji} ${g.name} (${g.minBet}–${g.maxBet})`);
-        await replyText(chatId, `Available games:\n${lines.join('\n')}`, threadId);
+        const lines = visible.map((g) => `${g.emoji} ${g.name} (${g.minBet}–${g.maxBet}) · /play ${g.id} ${g.minBet}`);
+        const quickRow = isPrivate
+          ? visible.slice(0, 4).map((g) => ({
+              text: `${g.emoji} ${g.id === 'dice' ? 'Dice' : g.id === 'slots' ? 'Slots' : g.name} (${g.minBet})`,
+              callback_data: `p:${g.id}:${g.minBet}`,
+              style: 'primary',
+            }))
+          : [];
+        await replyText(
+          chatId,
+          `Available games:\n${lines.join('\n')}\n\nUsage: /play <game> [bet]`,
+          threadId,
+          quickRow.length > 0 ? { reply_markup: { inline_keyboard: [quickRow] } } : {},
+        );
       }
+      markCommitted();
+      return;
+    }
+
+    if (cmd === 'dice' || cmd === 'slots') {
+      await launchGameCommand({
+        gameId: cmd,
+        betArg: args[0],
+        tgId,
+        chatId,
+        threadId,
+        isPrivate,
+      });
       markCommitted();
       return;
     }

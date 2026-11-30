@@ -29,7 +29,10 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
     { chat: { id: 10, type: 'private' }, from: { id: 10, first_name: 'Ana' }, text: '/play' },
     { update: { update_id: 2 } },
   );
-  assert.equal(apiCalls.some((c) => c.method === 'sendMessage' && /no games/i.test(c.params.text)), true);
+  assert.equal(
+    apiCalls.some((c) => c.method === 'sendMessage' && /Dice Roll/i.test(c.params.text) && /Slot Machine/i.test(c.params.text)),
+    true,
+  );
 
   // Admin opens selftest group lobby -> second user clicks deep link /start j_<roomId>
   await db.insert(admins).values({ tgId: 10, addedBy: 10, createdAt: 1 }).run();
@@ -50,6 +53,22 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
   );
   assert.equal((await getUser(20)).balance, 975);
   assert.equal(apiCalls.filter((c) => c.method === 'sendWidget').length, 2);
+
+  // When no visible games are enabled (e.g. hidden flags), /play shows coming-soon message
+  const { getGame } = await import('lib/games/registry');
+  getGame('dice').hidden = true;
+  getGame('slots').hidden = true;
+  try {
+    apiCalls.length = 0;
+    await messageHandler(
+      { chat: { id: 10, type: 'private' }, from: { id: 10, first_name: 'Ana' }, text: '/play' },
+      { update: { update_id: 201 } },
+    );
+    assert.equal(apiCalls.some((c) => c.method === 'sendMessage' && /no games/i.test(c.params.text)), true);
+  } finally {
+    getGame('dice').hidden = false;
+    getGame('slots').hidden = false;
+  }
 });
 
 test('/home, /top in DM & group, @botusername suffixes, and /admin DM-only enforcement', async () => {
