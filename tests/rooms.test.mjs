@@ -1,0 +1,329 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { db } from 'sdk';
+import { eq } from 'sdk/db';
+import { ledgerEntries, rooms } from 'schema';
+import { ensureUser, getUser } from 'lib/wallet';
+import { registerGame, clearRegistryForTest } from 'lib/games/registry';
+import { selftestFlipPlugin } from 'lib/games/selftest-flip';
+import {
+  createSoloRoom,
+  createGroupLobby,
+  joinLobby,
+  leaveLobby,
+  startRoom,
+  handleRoomAction,
+  handleRoomTimeout,
+  cancelExpiredLobby,
+  verifyRoom,
+} from 'lib/rooms';
+import { resetTestEnv, apiCalls, setApiMock } from './helpers/sdk-mock.mjs';
+
+test('group lobby enforces host/joiner hasStartedDm, seat limit, non-host Start, and full 2P DM widget sync (Review Focus #3 & #4)', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 10;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('sendWidget', async () => ({ message_id: ++mid }));
+
+  const hostId = 7512345678;
+  const p2Id = 7512345679;
+  const p3Id = 7512345680;
+  const groupId = -1001987654321;
+
+  await ensureUser({ tgId: hostId, firstName: 'Host', startedDm: false });
+  const noDmHost = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: hostId,
+    chatId: groupId,
+    bet: 50,
+    allowHidden: true,
+  });
+  assert.equal(noDmHost.ok, false);
+  assert.equal(noDmHost.reason, 'dm_required');
+  assert.equal(noDmHost.needsDmUrl?.includes('t.me/nocasino_bot'), true);
+  assert.equal((await getUser(hostId)).balance, 1000); // never debited
+
+  await ensureUser({ tgId: hostId, firstName: 'Host', startedDm: true });
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: hostId,
+    chatId: groupId,
+    bet: 50,
+    allowHidden: true,
+  });
+  assert.equal(created.ok, true);
+  assert.equal((await getUser(hostId)).balance, 950);
+
+  // Verify lobby buttons obey style rules and <= 64B ASCII callback_data
+  const lobbyCall = apiCalls.find((c) => c.method === 'sendRichMessage');
+  assert.ok(lobbyCall);
+  assert.equal(lobbyCall.params.chat_id, groupId);
+  for (const btn of lobbyCall.params.reply_markup.inline_keyboard.flat()) {
+    assert.notEqual(btn.style, 'disabled');
+    if (btn.style !== undefined) {
+      assert.equal(['primary', 'success', 'danger'].includes(btn.style), true);
+    }
+    if (btn.callback_data) {
+      assert.equal(Buffer.byteLength(btn.callback_data, 'utf8') <= 64, true);
+    }
+  }
+
+  // Verify refuses to reveal serverSeed before settled
+  const preVerify = await verifyRoom(created.room.roomId);
+  assert.equal(preVerify.ok, false);
+
+  await ensureUser({ tgId: p2Id, firstName: 'P2', startedDm: false });
+  const noDmP2 = await joinLobby({ roomId: created.room.roomId, tgId: p2Id });
+  assert.equal(noDmP2.ok, false);
+  assert.equal(noDmP2.reason, 'dm_required');
+  assert.equal(noDmP2.needsDmUrl, `https://t.me/nocasino_bot?start=j_${created.room.roomId}`);
+  assert.equal((await getUser(p2Id)).balance, 1000);
+
+  await ensureUser({ tgId: p2Id, firstName: 'P2', startedDm: true });
+  assert.equal((await joinLobby({ roomId: created.room.roomId, tgId: p2Id })).ok, true);
+
+  // Third player rejected cleanly without losing credits (maxPlayers = 2)
+  await ensureUser({ tgId: p3Id, firstName: 'P3', startedDm: true });
+  const full = await joinLobby({ roomId: created.room.roomId, tgId: p3Id });
+  assert.equal(full.ok, false);
+  assert.equal((await getUser(p3Id)).balance, 1000);
+
+  // Non-host cannot start
+  const badStart = await startRoom({ roomId: created.room.roomId, actorTgId: p2Id });
+  assert.equal(badStart.ok, false);
+
+  assert.equal((await startRoom({ roomId: created.room.roomId, actorTgId: hostId })).ok, true);
+  assert.equal(apiCalls.filter((c) => c.method === 'sendWidget').length, 2);
+
+  // Verify still refused while active
+  assert.equal((await verifyRoom(created.room.roomId)).ok, false);
+
+  // Host picks Heads -> settles, reveals seed, pays 100 to winner
+  const act = await handleRoomAction({ roomId: created.room.roomId, tgId: hostId, action: 'h' });
+  assert.equal(act.ok, true);
+  assert.equal(act.finished, true);
+  const totalBal = (await getUser(hostId)).balance + (await getUser(p2Id)).balance;
+  assert.equal(totalBal, 2000);
+
+  // Payout ledger entry is marked 'verifiable'
+  const payoutRows = await db
+    .select()
+    .from(ledgerEntries)
+    .where(eq(ledgerEntries.refId, created.room.roomId))
+    .all();
+  const payoutEntry = payoutRows.find((r) => r.kind === 'payout');
+  assert.ok(payoutEntry);
+  assert.equal(payoutEntry.eligibility, 'verifiable');
+  assert.equal(payoutEntry.opKey, `room:${created.room.roomId}:pay:${payoutEntry.tgId}`);
+
+  // Replay action after settlement fails cleanly
+  const replay = await handleRoomAction({ roomId: created.room.roomId, tgId: hostId, action: 't' });
+  assert.equal(replay.ok, false);
+
+  const ver = await verifyRoom(created.room.roomId);
+  assert.equal(ver.ok, true);
+  assert.equal(ver.summary.includes('Verified'), true);
+  assert.equal(ver.summary.includes(String(hostId)), true);
+  assert.equal(ver.summary.includes(String(p2Id)), true);
+});
+
+test('concurrent last-seat lobby race seats at most maxPlayers and never debits loser', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 50;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+
+  const hostId = 7512345690;
+  const p2Id = 7512345691;
+  const p3Id = 7512345692;
+  await ensureUser({ tgId: hostId, firstName: 'Host', startedDm: true });
+  await ensureUser({ tgId: p2Id, firstName: 'RacerA', startedDm: true });
+  await ensureUser({ tgId: p3Id, firstName: 'RacerB', startedDm: true });
+
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: hostId,
+    chatId: -1001987654322,
+    bet: 50,
+    allowHidden: true,
+  });
+  assert.equal(created.ok, true);
+
+  const [resA, resB] = await Promise.all([
+    joinLobby({ roomId: created.room.roomId, tgId: p2Id }),
+    joinLobby({ roomId: created.room.roomId, tgId: p3Id }),
+  ]);
+
+  const successes = [resA, resB].filter((r) => r.ok);
+  const failures = [resA, resB].filter((r) => !r.ok);
+  assert.equal(successes.length, 1);
+  assert.equal(failures.length, 1);
+
+  const roomRow = await db.select().from(rooms).where(eq(rooms.roomId, created.room.roomId)).get();
+  assert.equal(roomRow.playerCount, 2);
+  assert.equal(roomRow.pot, 100);
+
+  const balA = (await getUser(p2Id)).balance;
+  const balB = (await getUser(p3Id)).balance;
+  assert.equal(balA + balB, 1950);
+  assert.equal(resA.ok ? balA : balB, 950);
+  assert.equal(resA.ok ? balB : balA, 1000);
+});
+
+test('stale lobby expiry refunds all seated players; active timeout forfeits inactive turn player', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  setApiMock('sendRichMessage', async () => ({ message_id: 20 }));
+  setApiMock('sendWidget', async () => ({ message_id: 21 }));
+
+  await ensureUser({ tgId: 100, firstName: 'H', startedDm: true });
+  await ensureUser({ tgId: 101, firstName: 'G', startedDm: true });
+
+  const t0 = 1_700_000_000_000;
+  const r1 = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 100,
+    chatId: -1001,
+    bet: 40,
+    allowHidden: true,
+    nowMs: t0,
+  });
+  await joinLobby({ roomId: r1.room.roomId, tgId: 101, nowMs: t0 + 1000 });
+
+  // Not expired yet -> rejected
+  const earlyExp = await cancelExpiredLobby({ roomId: r1.room.roomId, actorTgId: 101, nowMs: t0 + 500_000 });
+  assert.equal(earlyExp.ok, false);
+
+  const exp = await cancelExpiredLobby({ roomId: r1.room.roomId, actorTgId: 101, nowMs: t0 + 601_000 });
+  assert.equal(exp.ok, true);
+  assert.equal((await getUser(100)).balance, 1000);
+  assert.equal((await getUser(101)).balance, 1000);
+
+  // Active timeout
+  const r2 = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 100,
+    chatId: -1001,
+    bet: 40,
+    allowHidden: true,
+    nowMs: t0 + 700_000,
+  });
+  await joinLobby({ roomId: r2.room.roomId, tgId: 101, nowMs: t0 + 701_000 });
+  await startRoom({ roomId: r2.room.roomId, actorTgId: 100, nowMs: t0 + 702_000 });
+
+  // Too early for timeout
+  const earlyTo = await handleRoomTimeout({ roomId: r2.room.roomId, actorTgId: 101, nowMs: t0 + 710_000 });
+  assert.equal(earlyTo.ok, false);
+
+  const to = await handleRoomTimeout({ roomId: r2.room.roomId, actorTgId: 101, nowMs: t0 + 735_000 });
+  assert.equal(to.ok, true);
+  assert.equal(to.finished, true);
+  assert.equal((await getUser(101)).balance, 1040);
+});
+
+test('createSoloRoom, leaveLobby refund/cancel, lobby edit throttle, and sticker requestDice hook work end-to-end', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  registerGame({
+    id: '_mock_dice',
+    name: 'Mock Dice',
+    emoji: '🎲',
+    kind: 'sticker',
+    cashoutEligible: false,
+    hidden: true,
+    minPlayers: 1,
+    maxPlayers: 3,
+    minBet: 10,
+    maxBet: 100,
+    turnTimeoutSec: 30,
+    widgetHtml: null,
+    createInitialState: () => ({ state: { rolled: false } }),
+    getActionButtons: () => [[{ text: 'Roll', action: 'roll', style: 'primary' }]],
+    handleAction: ({ state, player, diceValue }) => {
+      if (diceValue == null) return { ok: true, state, requestDice: '🎲' };
+      return {
+        ok: true,
+        state: { rolled: true, diceValue },
+        finished: true,
+        payoutPlan: [{ tgId: player.tgId, amount: diceValue >= 4 ? 20 : 0, reason: 'dice' }],
+      };
+    },
+    handleTimeout: ({ state }) => ({ state, finished: true, payoutPlan: [], note: 'timeout' }),
+    formatWidgetData: () => ({}),
+    formatGroupSummary: ({ state }) => ({ title: 'Mock Dice', lines: [`v=${state.diceValue || 0}`] }),
+  });
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  setApiMock('sendRichMessage', async () => ({ message_id: 30 }));
+  setApiMock('sendWidget', async () => ({ message_id: 31 }));
+  setApiMock('sendDice', async () => ({ message_id: 32, dice: { emoji: '🎲', value: 6 } }));
+
+  const t0 = 1_700_001_000_000;
+  await ensureUser({ tgId: 200, firstName: 'Solo', startedDm: true });
+  await ensureUser({ tgId: 201, firstName: 'Guest1', startedDm: true });
+  await ensureUser({ tgId: 202, firstName: 'Guest2', startedDm: true });
+
+  const solo = await createSoloRoom({ gameId: '_selftest_flip', tgId: 200, bet: 20, allowHidden: true, nowMs: t0 });
+  assert.equal(solo.ok, true);
+  const soloAct = await handleRoomAction({ roomId: solo.room.roomId, tgId: 200, action: 'h', nowMs: t0 + 1000 });
+  assert.equal(soloAct.finished, true);
+
+  // Throttled lobby edit (>= 3000ms) & non-host leaveLobby refund
+  const thr = await createGroupLobby({
+    gameId: '_mock_dice',
+    hostTgId: 200,
+    chatId: -1007,
+    bet: 10,
+    allowHidden: true,
+    nowMs: t0 + 10_000,
+  });
+  apiCalls.length = 0;
+  // Join within 500ms -> throttled (no editMessageText)
+  await joinLobby({ roomId: thr.room.roomId, tgId: 201, nowMs: t0 + 10_500 });
+  assert.equal(apiCalls.filter((c) => c.method === 'editMessageText').length, 0);
+  // Join after 3500ms -> edits lobby card
+  await joinLobby({ roomId: thr.room.roomId, tgId: 202, nowMs: t0 + 14_000 });
+  assert.equal(apiCalls.filter((c) => c.method === 'editMessageText').length, 1);
+  // Non-host leave refunds only guest 201; room remains open
+  const bal201Before = (await getUser(201)).balance;
+  const guestLeave = await leaveLobby({ roomId: thr.room.roomId, tgId: 201, nowMs: t0 + 18_000 });
+  assert.equal(guestLeave.ok, true);
+  assert.equal(guestLeave.cancelled, false);
+  assert.equal((await getUser(201)).balance, bal201Before + 10);
+
+  // Host leaveLobby cancels and refunds remaining players
+  const bal200Before = (await getUser(200)).balance;
+  const bal202Before = (await getUser(202)).balance;
+  const hostLeave = await leaveLobby({ roomId: thr.room.roomId, tgId: 200, nowMs: t0 + 18_500 });
+  assert.equal(hostLeave.ok, true);
+  assert.equal(hostLeave.cancelled, true);
+  assert.equal((await getUser(200)).balance, bal200Before + 10);
+  assert.equal((await getUser(202)).balance, bal202Before + 10);
+
+  // Sticker game calls api.sendDice and resolves fun_only payout
+  const sRoom = await createGroupLobby({
+    gameId: '_mock_dice',
+    hostTgId: 200,
+    chatId: -1007,
+    bet: 10,
+    allowHidden: true,
+    nowMs: t0 + 20_000,
+  });
+  await startRoom({ roomId: sRoom.room.roomId, actorTgId: 200, nowMs: t0 + 21_000 });
+  const sAct = await handleRoomAction({ roomId: sRoom.room.roomId, tgId: 200, action: 'roll', nowMs: t0 + 22_000 });
+  assert.equal(sAct.finished, true);
+  assert.equal(apiCalls.filter((c) => c.method === 'sendDice').length, 1);
+
+  const stickerPayout = (
+    await db.select().from(ledgerEntries).where(eq(ledgerEntries.refId, sRoom.room.roomId)).all()
+  ).find((r) => r.kind === 'payout');
+  assert.ok(stickerPayout);
+  assert.equal(stickerPayout.eligibility, 'fun_only');
+});
