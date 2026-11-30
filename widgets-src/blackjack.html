@@ -1,0 +1,190 @@
+<style>
+body{margin:0;padding:12px 14px max(10px,env(safe-area-inset-bottom));font:13px/1.35 system-ui,sans-serif;color:var(--tg-theme-text-color,#111);overflow:hidden;--h:var(--tg-theme-hint-color,#777)}
+.hd,.tb,.rw,.cdh{display:flex;justify-content:space-between;align-items:center}
+.hd{margin-bottom:8px}
+.tl{font:700 14px system-ui,sans-serif}
+.rd,.fr{font:11px ui-monospace,monospace;color:var(--h)}
+.tbl{background:linear-gradient(165deg,#0f5132,#0a3622);border:1.5px solid rgba(251,191,36,.38);border-radius:12px;padding:10px 11px;margin-bottom:8px;color:#ecfdf5}
+.tb{margin-bottom:8px;gap:8px}
+.sk{font:700 12px system-ui,sans-serif;color:#d1fae5;font-variant-numeric:tabular-nums}
+.pl{font:700 11px system-ui,sans-serif;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.14);color:#fef3c7;white-space:nowrap}
+.pl.w{background:rgba(34,197,94,.24);color:#86efac}
+.pl.l{background:rgba(239,68,68,.26);color:#fecaca}
+.pl.n{background:rgba(251,191,36,.24);color:#fde68a}
+.zn{padding:4px 0}
+.zn.top{border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:8px;margin-bottom:7px}
+.rw{margin-bottom:6px}
+.lb{font:700 10px system-ui,sans-serif;letter-spacing:.6px;color:#a7f3d0}
+.sc{font:700 11px ui-monospace,monospace;padding:1px 7px;border-radius:999px;background:rgba(0,0,0,.28);color:#fff}
+.sc.b{background:rgba(220,38,38,.78)}
+.sc.bj{background:rgba(245,158,11,.85);color:#111}
+.hand{display:flex;align-items:center;min-height:60px}
+.c{width:42px;height:60px;border-radius:7px;background:#fff;border:1px solid #cbd5e1;color:#0f172a;display:flex;flex-direction:column;justify-content:space-between;padding:3px 4px;box-sizing:border-box;flex:0 0 auto;position:relative;user-select:none}
+.c.r{color:#dc2626}
+.c.bk{background:linear-gradient(135deg,#1d4ed8,#1e3a8a);border-color:#93c5fd;color:#dbeafe;align-items:center;justify-content:center}
+.c.ov{margin-left:-12px}
+.c.ov2{margin-left:-19px}
+.cr{font:800 10px/1 system-ui,sans-serif;letter-spacing:-.2px}
+.cs{font:700 18px/1 system-ui,sans-serif;text-align:center}
+.cf{font:800 10px/1 system-ui,sans-serif;text-align:right}
+.bkq{width:28px;height:44px;border-radius:4px;border:1px solid rgba(219,234,254,.45);display:flex;align-items:center;justify-content:center;font:800 16px system-ui,sans-serif;background:repeating-linear-gradient(45deg,rgba(255,255,255,.08) 0,rgba(255,255,255,.08) 3px,rgba(0,0,0,.08) 3px,rgba(0,0,0,.08) 6px)}
+.gd{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.bx{background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.1));border-radius:8px;padding:7px 9px;font-weight:700;font-variant-numeric:tabular-nums;min-width:0}
+.gl{font:400 10px/1.3 system-ui,sans-serif;text-transform:uppercase;color:var(--h);margin-bottom:2px}
+.vl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w{color:light-dark(#1a8d3f,#4cd47a)}
+.l{color:var(--tg-theme-destructive-text-color,#d93025)}
+.n{color:light-dark(#b45309,#fbbf24)}
+.fr{border-top:1px solid var(--tg-theme-section-separator-color,rgba(127,127,127,.16));padding-top:7px}
+</style>
+<div class="hd"><span class="tl">🃏 Blackjack</span><span class="rd" id="id">#-</span></div>
+<div class="tbl">
+  <div class="tb"><span class="sk" id="sk">Stake 0</span><span class="pl" id="pl">Your Turn</span></div>
+  <div class="zn top">
+    <div class="rw"><span class="lb">DEALER</span><span class="sc" id="ds">0</span></div>
+    <div class="hand" id="dh"></div>
+  </div>
+  <div class="zn">
+    <div class="rw"><span class="lb">YOU</span><span class="sc" id="ps">0</span></div>
+    <div class="hand" id="ph"></div>
+  </div>
+</div>
+<div class="gd">
+  <div class="bx"><div class="gl">STAKE</div><div class="vl" id="gst">0</div></div>
+  <div class="bx"><div class="gl">PAYOUT</div><div class="vl" id="gpy">-</div></div>
+  <div class="bx"><div class="gl">OUTCOME</div><div class="vl" id="gou">In Play</div></div>
+  <div class="bx"><div class="gl">FAIR</div><div class="vl" id="gfr">Committed</div></div>
+</div>
+<div class="fr">Provably Fair · Verifiable Credits</div>
+<script>
+const TW=window.TelegramWidget,$=(i)=>document.getElementById(i);
+const RK=['A','2','3','4','5','6','7','8','9','10','J','Q','K'],ST=['♠','♥','♦','♣'];
+let pId='',pPc=0,pDc=0,pDh=1,raf=0;
+const red=()=>{try{return!!window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch{return false}};
+const fmt=(n)=>{try{return new Intl.NumberFormat(navigator.language).format(Number(n)||0)}catch{return String(Number(n)||0)}};
+const tx=(i,t)=>$(i).textContent=t;
+const hf=()=>TW&&TW.HapticFeedback;
+const mk=(t,c,v)=>{const e=document.createElement(t);if(c)e.className=c;if(v!==undefined)e.textContent=v;return e};
+function cardEl(code,idx,len){
+  const ov=len>=5?' ov2':len===4?' ov':'';
+  const cls=idx>0?ov:'';
+  if(code<0){
+    const d=mk('div','c bk'+cls);
+    d.appendChild(mk('div','bkq','?'));
+    return d;
+  }
+  const s=Math.floor(code/13)%4,r=code%13,isRed=s===1||s===2;
+  const rk=RK[r]||'A',su=ST[s]||'♠';
+  const d=mk('div','c'+(isRed?' r':'')+cls);
+  d.appendChild(mk('div','cr',rk+su));
+  d.appendChild(mk('div','cs',su));
+  d.appendChild(mk('div','cf',rk));
+  return d;
+}
+function renderHand(box,cards,fromIdx,flipIdx){
+  const nodes=[],anim=[];
+  const len=cards.length;
+  for(let i=0;i<len;i++){
+    const el=cardEl(cards[i],i,len);
+    nodes.push(el);
+    if(i>=fromIdx)anim.push({el,mode:0,d:i-fromIdx});
+    else if(i===flipIdx)anim.push({el,mode:1,d:0});
+  }
+  box.replaceChildren(...nodes);
+  return anim;
+}
+function runAnim(items){
+  if(!items.length||red())return;
+  if(raf){cancelAnimationFrame(raf);raf=0}
+  const t0=performance.now();
+  function step(now){
+    let active=0;
+    for(let i=0;i<items.length;i++){
+      const it=items[i],dur=it.mode?360:340,el=it.el;
+      const e=now-t0-it.d*70;
+      if(e<=0){
+        active=1;
+        el.style.transform=it.mode?'scaleX(0.08)':'translateY(-14px) scale(0.9)';
+        continue;
+      }
+      const t=Math.min(1,e/dur);
+      if(t<1)active=1;
+      const u=1-Math.pow(1-t,3);
+      if(it.mode){
+        const sx=Math.max(0.08,Math.abs(Math.cos((1-u)*Math.PI*0.5)));
+        el.style.transform=t<1?'scaleX('+sx.toFixed(3)+')':'';
+      }else{
+        const y=-14*(1-u),sc=0.9+0.1*u;
+        el.style.transform=t<1?'translateY('+y.toFixed(1)+'px) scale('+sc.toFixed(3)+')':'';
+      }
+    }
+    if(active)raf=requestAnimationFrame(step);
+    else raf=0;
+  }
+  raf=requestAnimationFrame(step);
+}
+function statusText(s){
+  if(s.ph==='play')return 'Your Turn';
+  if(s.ph==='timeout')return 'Timed Out';
+  if(s.win===1)return s.lb==='Blackjack 3:2'?'Blackjack 3:2!':'Won +'+fmt(s.pay)+'!';
+  if(s.win===0)return 'Push +'+fmt(s.pay);
+  return s.lb==='Bust'?'Bust':'Dealer Wins';
+}
+function draw(){
+  let s=null;
+  try{s=JSON.parse(TW&&TW.chatData)}catch{s=null}
+  if(!s||typeof s!=='object')return;
+  const rid=s.id?String(s.id):'';
+  const same=rid&&rid===pId;
+  const pc=Array.isArray(s.pc)?s.pc:[];
+  const dc=Array.isArray(s.dc)?s.dc:[];
+  const dh=s.dh?1:0;
+  const pFrom=same?pPc:0;
+  const dFrom=same?pDc:0;
+  const flipHole=same&&pDh===1&&dh===0&&dc.length>=2&&dc[1]>=0?1:-1;
+  pId=rid;pPc=pc.length;pDc=dc.length;pDh=dh;
+
+  tx('id',rid?'#'+rid:'#-');
+  const st=Number(s.st)||Number(s.b)||0;
+  tx('sk',s.dbl?'Stake '+fmt(st)+' · 2×':'Stake '+fmt(st));
+  tx('gst',fmt(st));
+
+  const pill=$('pl');
+  pill.textContent=statusText(s);
+  const w=s.win===1,p=s.win===0&&s.ph!=='play',l=s.win===-1;
+  pill.className=w?'pl w':p?'pl n':l?'pl l':'pl';
+
+  const dScore=Number(s.ds)||0;
+  const dEl=$('ds');
+  dEl.textContent=dh?String(dScore)+'+':dScore>21?'BUST '+String(dScore):String(dScore);
+  dEl.className=!dh&&dScore>21?'sc b':'sc';
+
+  const pScore=Number(s.ps)||0;
+  const pEl=$('ps');
+  pEl.textContent=pScore>21?'BUST '+String(pScore):pScore===21?'21':s.psoft?'Soft '+String(pScore):String(pScore);
+  pEl.className=pScore>21?'sc b':pScore===21?'sc bj':'sc';
+
+  const pyEl=$('gpy');
+  pyEl.textContent=s.ph==='play'?'-':(Number(s.pay)>0?'+'+fmt(s.pay):'0');
+  pyEl.className=w?'vl w':p?'vl n':l?'vl l':'vl';
+
+  const ouEl=$('gou');
+  ouEl.textContent=s.lb?String(s.lb):(s.ph==='play'?'In Play':'Settled');
+  ouEl.className=w?'vl w':p?'vl n':l?'vl l':'vl';
+
+  tx('gfr',s.ss?String(s.ss).slice(0,8)+'…':'Committed');
+
+  const animD=renderHand($('dh'),dc,dFrom,flipHole);
+  const animP=renderHand($('ph'),pc,pFrom,-1);
+  const allAnim=animD.concat(animP);
+  runAnim(allAnim);
+
+  const h=hf();
+  if(h&&same){
+    if(s.ph!=='play'&&h.notificationOccurred)h.notificationOccurred(w?'success':p?'warning':'error');
+    else if(allAnim.length&&h.impactOccurred)h.impactOccurred('light');
+  }
+}
+if(TW){TW.onEvent('chatDataChanged',draw);if(TW.ready)TW.ready()}
+draw();
+</script>

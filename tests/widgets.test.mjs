@@ -6,9 +6,11 @@ import { HTML as HOME_HTML, ZLIB_BYTES as HOME_ZLIB } from 'lib/widgets/home';
 import { HTML as FLIP_HTML, ZLIB_BYTES as FLIP_ZLIB } from 'lib/widgets/selftest-flip';
 import { HTML as DICE_HTML, ZLIB_BYTES as DICE_ZLIB } from 'lib/widgets/dice';
 import { HTML as SLOTS_HTML, ZLIB_BYTES as SLOTS_ZLIB } from 'lib/widgets/slots';
+import { HTML as BJ_HTML, ZLIB_BYTES as BJ_ZLIB } from 'lib/widgets/blackjack';
 import { selftestFlipPlugin } from 'lib/games/selftest-flip';
 import { dicePlugin } from 'lib/games/dice';
 import { slotsPlugin } from 'lib/games/slots';
+import { blackjackPlugin } from 'lib/games/blackjack';
 
 function runWidgetCheck(fileOrDash, chatDataObj, stdinText) {
   const args = [
@@ -31,19 +33,23 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   assert.equal(typeof FLIP_HTML, 'string');
   assert.equal(typeof DICE_HTML, 'string');
   assert.equal(typeof SLOTS_HTML, 'string');
+  assert.equal(typeof BJ_HTML, 'string');
   assert.equal(HOME_ZLIB > 0 && HOME_ZLIB <= 3800, true, `HOME_ZLIB=${HOME_ZLIB}`);
   assert.equal(FLIP_ZLIB > 0 && FLIP_ZLIB <= 3800, true, `FLIP_ZLIB=${FLIP_ZLIB}`);
   assert.equal(DICE_ZLIB > 0 && DICE_ZLIB <= 3800, true, `DICE_ZLIB=${DICE_ZLIB}`);
   assert.equal(SLOTS_ZLIB > 0 && SLOTS_ZLIB <= 3800, true, `SLOTS_ZLIB=${SLOTS_ZLIB}`);
+  assert.equal(BJ_ZLIB > 0 && BJ_ZLIB <= 3800, true, `BJ_ZLIB=${BJ_ZLIB}`);
   assert.equal(HOME_ZLIB, zlib.deflateSync(Buffer.from(HOME_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(FLIP_ZLIB, zlib.deflateSync(Buffer.from(FLIP_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(DICE_ZLIB, zlib.deflateSync(Buffer.from(DICE_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(SLOTS_ZLIB, zlib.deflateSync(Buffer.from(SLOTS_HTML, 'utf8'), { level: 9 }).length);
+  assert.equal(BJ_ZLIB, zlib.deflateSync(Buffer.from(BJ_HTML, 'utf8'), { level: 9 }).length);
   assert.equal(selftestFlipPlugin.widgetHtml, FLIP_HTML);
   assert.equal(dicePlugin.widgetHtml, null);
   assert.equal(dicePlugin.resultWidgetHtml, DICE_HTML);
   assert.equal(slotsPlugin.widgetHtml, null);
   assert.equal(slotsPlugin.resultWidgetHtml, SLOTS_HTML);
+  assert.equal(blackjackPlugin.widgetHtml, BJ_HTML);
 
   const sampleHome = {
     n: 'Alex',
@@ -147,6 +153,48 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   assert.equal(slotsBuilt.warnings.length, 0);
   runWidgetCheck('-', sampleSlotsMiss, SLOTS_HTML);
 
+  const sampleBjPlay = {
+    id: 'bj000001',
+    ph: 'play',
+    b: 20,
+    st: 20,
+    dbl: 0,
+    pc: [0, 18],
+    dc: [22, -1],
+    ps: 17,
+    psoft: 1,
+    ds: 10,
+    dh: 1,
+    lb: 'In Play',
+    win: null,
+    pay: 0,
+    sh: '0123456789ab',
+    ss: '',
+  };
+  const sampleBjWin = {
+    id: 'bj000001',
+    ph: 'settled',
+    b: 20,
+    st: 40,
+    dbl: 1,
+    pc: [5, 17, 25],
+    dc: [22, 31, 47],
+    ps: 21,
+    psoft: 0,
+    ds: 25,
+    dh: 0,
+    lb: 'Dealer Bust',
+    win: 1,
+    pay: 80,
+    sh: '0123456789ab',
+    ss: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+  };
+  runWidgetCheck('widgets-src/blackjack.html', sampleBjPlay);
+  const bjBuilt = runWidgetCheck('-', sampleBjPlay, BJ_HTML);
+  assert.equal(bjBuilt.stats.compressed_bytes > 0 && bjBuilt.stats.compressed_bytes <= 3800, true);
+  assert.equal(bjBuilt.warnings.length, 0);
+  runWidgetCheck('-', sampleBjWin, BJ_HTML);
+
   assert.match(FLIP_HTML, /id="faceH"/);
   assert.match(FLIP_HTML, /id="faceT"/);
   assert.match(FLIP_HTML, /prefers-reduced-motion/);
@@ -157,5 +205,7 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   assert.match(DICE_HTML, /notificationOccurred/);
   assert.match(SLOTS_HTML, /prefers-reduced-motion/);
   assert.match(SLOTS_HTML, /notificationOccurred/);
+  assert.match(BJ_HTML, /prefers-reduced-motion/);
+  assert.match(BJ_HTML, /notificationOccurred/);
 });
 

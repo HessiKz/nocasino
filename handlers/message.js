@@ -24,7 +24,7 @@ function isGroupChat(chat) {
   return chat?.type === 'group' || chat?.type === 'supergroup';
 }
 
-function formatPlayError(reason, plugin) {
+function formatPlayError(reason, plugin, bet) {
   switch (reason) {
     case 'invalid_bet':
       return plugin
@@ -34,6 +34,10 @@ function formatPlayError(reason, plugin) {
       return plugin
         ? `${plugin.emoji} ${plugin.name} requires at least ${plugin.minPlayers} players (use /play ${plugin.id} in a group).`
         : 'Cannot play solo.';
+    case 'solo_only':
+      return plugin
+        ? `${plugin.emoji} ${plugin.name} is a solo game — play it in DM with /play ${plugin.id} ${bet ?? plugin.minBet}.`
+        : 'This game is solo-only — play it in DM.';
     case 'insufficient_funds':
       return 'Insufficient credits.';
     case 'open_room_exists':
@@ -69,7 +73,7 @@ async function launchGameCommand({ gameId, betArg, tgId, chatId, threadId, isPri
   if (isPrivate) {
     const res = await createSoloRoom({ gameId: plugin.id, tgId, bet });
     if (!res.ok) {
-      await replyText(chatId, formatPlayError(res.reason, plugin), threadId);
+      await replyText(chatId, formatPlayError(res.reason, plugin, bet), threadId);
     }
     return;
   }
@@ -90,7 +94,7 @@ async function launchGameCommand({ gameId, betArg, tgId, chatId, threadId, isPri
     });
     return;
   }
-  await replyText(chatId, formatPlayError(res.reason, plugin), threadId);
+  await replyText(chatId, formatPlayError(res.reason || res.error, plugin, bet), threadId);
 }
 
 function formatJoinError(reason) {
@@ -242,27 +246,31 @@ export default async function (message, ctx) {
         await replyText(chatId, 'No games are enabled yet — coming soon!', threadId);
       } else {
         const lines = visible.map((g) => `${g.emoji} ${g.name} (${g.minBet}–${g.maxBet}) · /play ${g.id} ${g.minBet}`);
-        const quickRow = isPrivate
-          ? visible.slice(0, 4).map((g) => ({
-              text: `${g.emoji} ${g.id === 'dice' ? 'Dice' : g.id === 'slots' ? 'Slots' : g.name} (${g.minBet})`,
+        const quickButtons = isPrivate
+          ? visible.slice(0, 6).map((g) => ({
+              text: `${g.emoji} ${g.id === 'dice' ? 'Dice' : g.id === 'slots' ? 'Slots' : g.id === 'blackjack' ? 'Blackjack' : g.name} (${g.minBet})`,
               callback_data: `p:${g.id}:${g.minBet}`,
               style: 'primary',
             }))
           : [];
+        const quickRows = [];
+        for (let i = 0; i < quickButtons.length; i += 2) {
+          quickRows.push(quickButtons.slice(i, i + 2));
+        }
         await replyText(
           chatId,
           `Available games:\n${lines.join('\n')}\n\nUsage: /play <game> [bet]`,
           threadId,
-          quickRow.length > 0 ? { reply_markup: { inline_keyboard: [quickRow] } } : {},
+          quickRows.length > 0 ? { reply_markup: { inline_keyboard: quickRows } } : {},
         );
       }
       markCommitted();
       return;
     }
 
-    if (cmd === 'dice' || cmd === 'slots') {
+    if (cmd === 'dice' || cmd === 'slots' || cmd === 'blackjack' || cmd === 'bj') {
       await launchGameCommand({
-        gameId: cmd,
+        gameId: cmd === 'bj' ? 'blackjack' : cmd,
         betArg: args[0],
         tgId,
         chatId,

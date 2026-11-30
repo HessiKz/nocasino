@@ -29,10 +29,11 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
     { chat: { id: 10, type: 'private' }, from: { id: 10, first_name: 'Ana' }, text: '/play' },
     { update: { update_id: 2 } },
   );
-  assert.equal(
-    apiCalls.some((c) => c.method === 'sendMessage' && /Dice Roll/i.test(c.params.text) && /Slot Machine/i.test(c.params.text)),
-    true,
-  );
+  const playMsgCall = apiCalls.find((c) => c.method === 'sendMessage' && /Dice Roll/i.test(c.params.text));
+  assert.ok(playMsgCall);
+  assert.equal(/Slot Machine/i.test(playMsgCall.params.text) && /Blackjack/i.test(playMsgCall.params.text), true);
+  assert.equal(playMsgCall.params.reply_markup.inline_keyboard.every((row) => row.length <= 2), true);
+  assert.equal(playMsgCall.params.reply_markup.inline_keyboard.flat().some((b) => b.callback_data === 'p:blackjack:10'), true);
 
   // Admin opens selftest group lobby -> second user clicks deep link /start j_<roomId>
   await db.insert(admins).values({ tgId: 10, addedBy: 10, createdAt: 1 }).run();
@@ -54,10 +55,36 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
   assert.equal((await getUser(20)).balance, 975);
   assert.equal(apiCalls.filter((c) => c.method === 'sendWidget').length, 2);
 
+  // /blackjack and /bj shortcuts launch blackjack solo room
+  apiCalls.length = 0;
+  await messageHandler(
+    { chat: { id: 30, type: 'private' }, from: { id: 30, first_name: 'Cam' }, text: '/blackjack 25' },
+    { update: { update_id: 5 } },
+  );
+  assert.equal(apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === 30 && /Blackjack/i.test(c.params.caption || '')), true);
+
+  apiCalls.length = 0;
+  await messageHandler(
+    { chat: { id: 31, type: 'private' }, from: { id: 31, first_name: 'Dan' }, text: '/bj 15' },
+    { update: { update_id: 6 } },
+  );
+  assert.equal(apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === 31 && /Blackjack/i.test(c.params.caption || '')), true);
+
+  // Home quick-play rows are chunked to max 2 buttons per row
+  const { buildHomePayload } = await import('lib/home');
+  const homePayload = await buildHomePayload(10, { tab: 'h' });
+  const quickRows = homePayload.replyMarkup.inline_keyboard.filter((row) =>
+    row.some((btn) => btn.callback_data?.startsWith('p:')),
+  );
+  assert.equal(quickRows.length, 2);
+  assert.equal(quickRows.every((row) => row.length <= 2), true);
+  assert.equal(quickRows.flat().some((b) => b.callback_data === 'p:blackjack:10'), true);
+
   // When no visible games are enabled (e.g. hidden flags), /play shows coming-soon message
   const { getGame } = await import('lib/games/registry');
   getGame('dice').hidden = true;
   getGame('slots').hidden = true;
+  getGame('blackjack').hidden = true;
   try {
     apiCalls.length = 0;
     await messageHandler(
@@ -68,6 +95,7 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
   } finally {
     getGame('dice').hidden = false;
     getGame('slots').hidden = false;
+    getGame('blackjack').hidden = false;
   }
 });
 
