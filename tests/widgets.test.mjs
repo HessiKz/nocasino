@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import zlib from 'node:zlib';
+import { HTML as HOME_HTML, ZLIB_BYTES as HOME_ZLIB } from 'lib/widgets/home';
+import { HTML as FLIP_HTML, ZLIB_BYTES as FLIP_ZLIB } from 'lib/widgets/selftest-flip';
+import { selftestFlipPlugin } from 'lib/games/selftest-flip';
+
+function runWidgetCheck(fileOrDash, chatDataObj, stdinText) {
+  const args = [
+    '-B', 'skills/telegram-widget/scripts/widget.py', 'check', fileOrDash,
+    '--chat-data', JSON.stringify(chatDataObj),
+  ];
+  const out = execFileSync('python3', args, {
+    input: stdinText,
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const parsed = JSON.parse(out);
+  assert.equal(parsed.ok, true, `widget.py check failed: ${out}`);
+  assert.equal(parsed.errors.length, 0);
+  return parsed;
+}
+
+test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and pass widget.py check', () => {
+  assert.equal(typeof HOME_HTML, 'string');
+  assert.equal(typeof FLIP_HTML, 'string');
+  assert.equal(HOME_ZLIB > 0 && HOME_ZLIB <= 3800, true, `HOME_ZLIB=${HOME_ZLIB}`);
+  assert.equal(FLIP_ZLIB > 0 && FLIP_ZLIB <= 3800, true, `FLIP_ZLIB=${FLIP_ZLIB}`);
+  assert.equal(HOME_ZLIB, zlib.deflateSync(Buffer.from(HOME_HTML, 'utf8'), { level: 9 }).length);
+  assert.equal(FLIP_ZLIB, zlib.deflateSync(Buffer.from(FLIP_HTML, 'utf8'), { level: 9 }).length);
+  assert.equal(selftestFlipPlugin.widgetHtml, FLIP_HTML);
+
+  const sampleHome = {
+    n: 'Alex',
+    b: 1000,
+    d: 1,
+    cb: 0,
+    csh: '',
+    tab: 'h',
+    g: [],
+    tx: [['+1000', 'Welcome bonus'], ['-50', 'Self-Test Flip']],
+    top: [['Alex', 1000, 1], ['Bob', 900, 2]],
+    rk: 1,
+    msg: 'Daily +200 ready',
+  };
+  const sampleHomeComeback = {
+    n: 'Alex',
+    b: 0,
+    d: 0,
+    cb: 1,
+    csh: '0123456789abcdef',
+    tab: 't',
+    g: ['Dice'],
+    tx: [],
+    top: [['Bob', 1500, 1]],
+    rk: 2,
+    msg: '',
+  };
+
+  runWidgetCheck('widgets-src/home.html', sampleHome);
+  const homeBuilt = runWidgetCheck('-', sampleHome, HOME_HTML);
+  assert.equal(homeBuilt.stats.compressed_bytes > 0 && homeBuilt.stats.compressed_bytes <= 3800, true);
+  runWidgetCheck('-', sampleHomeComeback, HOME_HTML);
+
+  const sampleFlipPick = {
+    id: 'rm000001',
+    ph: 'pick',
+    b: 50,
+    pot: 100,
+    p0: 'Alex',
+    p1: 'Bob',
+    turn: 1,
+    pk: '',
+    out: '',
+    win: 0,
+    pay: 0,
+    sh: '0123456789abcdef',
+    ss: '',
+  };
+  const sampleFlipSettled = {
+    id: 'rm000001',
+    ph: 'settled',
+    b: 50,
+    pot: 100,
+    p0: 'Alex',
+    p1: 'Bob',
+    turn: 0,
+    pk: 'h',
+    out: 'h',
+    win: 1,
+    pay: 100,
+    sh: '0123456789abcdef',
+    ss: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+  };
+
+  runWidgetCheck('widgets-src/selftest-flip.html', sampleFlipPick);
+  const flipBuilt = runWidgetCheck('-', sampleFlipPick, FLIP_HTML);
+  assert.equal(flipBuilt.stats.compressed_bytes > 0 && flipBuilt.stats.compressed_bytes <= 3800, true);
+  runWidgetCheck('-', sampleFlipSettled, FLIP_HTML);
+});

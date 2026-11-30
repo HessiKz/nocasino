@@ -1,0 +1,158 @@
+<style>
+body{margin:0;padding:12px 14px max(10px,env(safe-area-inset-bottom));font-family:system-ui,sans-serif;font-size:13px;line-height:1.35;color:var(--tg-theme-text-color,#111);overflow:hidden}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.brand{font-weight:700;font-size:14px;letter-spacing:.2px}
+.usr{color:var(--tg-theme-hint-color,#777);font-size:12px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.1));border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.lbl{color:var(--tg-theme-hint-color,#777);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+.bal{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0 6px}
+.badges{display:flex;flex-wrap:wrap;gap:6px}
+.bdg{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(127,127,127,.14);color:var(--tg-theme-text-color,#111)}
+.bdg.ok{color:var(--tg-theme-accent-text-color,#1a8d3f)}
+.bdg.cb{color:var(--tg-theme-button-color,#2481cc)}
+.msg{font-size:12px;color:var(--tg-theme-accent-text-color,#2481cc);margin:0 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sec{font-size:11px;font-weight:700;color:var(--tg-theme-subtitle-text-color,#666);text-transform:uppercase;letter-spacing:.4px;margin:8px 0 4px}
+.shelf{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.pill{font-size:11px;padding:3px 8px;border-radius:7px;background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.12));color:var(--tg-theme-text-color,#111)}
+.muted{color:var(--tg-theme-hint-color,#777);font-size:12px}
+.list{display:flex;flex-direction:column;gap:4px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--tg-theme-section-separator-color,rgba(127,127,127,.16));font-size:12px}
+.row:last-child{border-bottom:none}
+.rk{font-weight:700;width:22px;color:var(--tg-theme-hint-color,#777)}
+.nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.amt{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos{color:light-dark(#1a8d3f,#4cd47a)}
+.neg{color:var(--tg-theme-destructive-text-color,#d93025)}
+.seed{font-family:ui-monospace,monospace;font-size:11px;color:var(--tg-theme-hint-color,#777);margin-top:4px}
+.hide{display:none}
+</style>
+<div class="hd">
+  <span class="brand">nocasino</span>
+  <span class="usr" id="usr">Player</span>
+</div>
+<div class="card">
+  <div class="lbl">Credits Balance</div>
+  <div class="bal" id="bal">0</div>
+  <div class="badges">
+    <span class="bdg" id="bdgD">Daily: Claimed</span>
+    <span class="bdg cb hide" id="bdgCb">Comeback Ready</span>
+  </div>
+  <div class="seed hide" id="csh"></div>
+</div>
+<div class="msg hide" id="msg"></div>
+<div id="viewH">
+  <div class="sec">Games</div>
+  <div class="shelf" id="games"></div>
+  <div class="sec">Recent Ledger</div>
+  <div class="list" id="txs"></div>
+</div>
+<div class="hide" id="viewT">
+  <div class="sec" id="topHdr">Leaderboard</div>
+  <div class="list" id="tops"></div>
+</div>
+<script>
+const TW = window.TelegramWidget;
+const $ = (id) => document.getElementById(id);
+
+function fmt(n) {
+  try {
+    return new Intl.NumberFormat(navigator.language).format(Number(n) || 0);
+  } catch (e) {
+    return String(Number(n) || 0);
+  }
+}
+
+function mk(tag, cls, txt) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (txt !== undefined) el.textContent = txt;
+  return el;
+}
+
+function renderList(box, rows, emptyTxt, isTop) {
+  const nodes = [];
+  if (!Array.isArray(rows) || rows.length === 0) {
+    nodes.push(mk('div', 'muted', emptyTxt));
+  } else {
+    for (let i = 0; i < rows.length && i < 5; i += 1) {
+      const item = rows[i];
+      if (!Array.isArray(item)) continue;
+      const r = mk('div', 'row');
+      if (isTop) {
+        const rank = item[2] != null ? item[2] : (i + 1);
+        r.appendChild(mk('span', 'rk', '#' + String(rank)));
+        r.appendChild(mk('span', 'nm', String(item[0] || 'Player')));
+        r.appendChild(mk('span', 'amt', fmt(item[1])));
+      } else {
+        const delta = String(item[0] || '0');
+        const note = String(item[1] || '');
+        r.appendChild(mk('span', 'nm', note));
+        r.appendChild(mk('span', delta.startsWith('-') ? 'amt neg' : 'amt pos', delta));
+      }
+      nodes.push(r);
+    }
+  }
+  box.replaceChildren(...nodes);
+}
+
+function draw() {
+  let s = null;
+  try {
+    s = JSON.parse(TW && TW.chatData);
+  } catch (e) {
+    s = null;
+  }
+  if (!s || typeof s !== 'object') return;
+
+  $('usr').textContent = s.n ? String(s.n) : 'Player';
+  $('bal').textContent = fmt(s.b);
+
+  const dReady = s.d === 1;
+  $('bdgD').textContent = dReady ? 'Daily +200 Ready' : 'Daily Claimed';
+  $('bdgD').className = dReady ? 'bdg ok' : 'bdg';
+
+  const cbReady = s.cb === 1;
+  $('bdgCb').className = cbReady ? 'bdg cb' : 'bdg cb hide';
+  if (cbReady && s.csh) {
+    $('csh').textContent = 'Seed: ' + String(s.csh);
+    $('csh').className = 'seed';
+  } else {
+    $('csh').className = 'seed hide';
+  }
+
+  if (s.msg) {
+    $('msg').textContent = String(s.msg);
+    $('msg').className = 'msg';
+  } else {
+    $('msg').className = 'msg hide';
+  }
+
+  const isTopTab = s.tab === 't';
+  $('viewH').className = isTopTab ? 'hide' : '';
+  $('viewT').className = isTopTab ? '' : 'hide';
+
+  if (isTopTab) {
+    $('topHdr').textContent = s.rk ? ('Global Top · You #' + String(s.rk)) : 'Global Top';
+    renderList($('tops'), s.top, 'No ranked players yet', true);
+  } else {
+    const gBox = $('games');
+    const games = Array.isArray(s.g) ? s.g : [];
+    if (games.length === 0) {
+      gBox.replaceChildren(mk('span', 'muted', 'Games — Coming Soon'));
+    } else {
+      const pills = [];
+      for (let i = 0; i < games.length && i < 6; i += 1) {
+        pills.push(mk('span', 'pill', String(games[i])));
+      }
+      gBox.replaceChildren(...pills);
+    }
+    renderList($('txs'), s.tx, 'No transactions yet', false);
+  }
+}
+
+if (TW) {
+  TW.onEvent('chatDataChanged', draw);
+  if (TW.ready) TW.ready();
+}
+draw();
+</script>

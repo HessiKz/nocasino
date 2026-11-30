@@ -1,0 +1,124 @@
+<style>
+body{margin:0;padding:12px 14px max(10px,env(safe-area-inset-bottom));font-family:system-ui,sans-serif;font-size:13px;line-height:1.35;color:var(--tg-theme-text-color,#111);overflow:hidden}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.ttl{font-weight:700;font-size:14px}
+.rid{font-family:ui-monospace,monospace;font-size:11px;color:var(--tg-theme-hint-color,#777)}
+.card{background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.1));border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.potRow{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pot{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.bet{font-size:12px;color:var(--tg-theme-hint-color,#777);font-variant-numeric:tabular-nums}
+.st{margin-top:6px;font-size:13px;font-weight:600}
+.st.win{color:light-dark(#1a8d3f,#4cd47a)}
+.st.lose{color:var(--tg-theme-destructive-text-color,#d93025)}
+.st.wait{color:var(--tg-theme-accent-text-color,#2481cc)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.box{background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.08));border-radius:8px;padding:7px 9px}
+.lbl{font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--tg-theme-hint-color,#777);margin-bottom:2px}
+.val{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fair{border-top:1px solid var(--tg-theme-section-separator-color,rgba(127,127,127,.16));padding-top:7px;font-family:ui-monospace,monospace;font-size:11px;color:var(--tg-theme-hint-color,#777);word-break:break-all}
+.hide{display:none}
+</style>
+<div class="hd">
+  <span class="ttl">Self-Test Flip</span>
+  <span class="rid" id="rid">#-</span>
+</div>
+<div class="card">
+  <div class="potRow">
+    <span class="pot" id="pot">Pot 0</span>
+    <span class="bet" id="bet">Bet 0</span>
+  </div>
+  <div class="st wait" id="status">Waiting...</div>
+</div>
+<div class="grid">
+  <div class="box">
+    <div class="lbl">Players</div>
+    <div class="val" id="players">-</div>
+  </div>
+  <div class="box">
+    <div class="lbl">Your Pick</div>
+    <div class="val" id="pick">-</div>
+  </div>
+  <div class="box">
+    <div class="lbl">Flip Outcome</div>
+    <div class="val" id="out">-</div>
+  </div>
+  <div class="box">
+    <div class="lbl">Payout</div>
+    <div class="val" id="pay">0</div>
+  </div>
+</div>
+<div class="fair" id="fair">Hash: -</div>
+<script>
+const TW = window.TelegramWidget;
+const $ = (id) => document.getElementById(id);
+
+function side(v) {
+  if (v === 'h') return 'Heads';
+  if (v === 't') return 'Tails';
+  return '-';
+}
+
+function fmt(n) {
+  try {
+    return new Intl.NumberFormat(navigator.language).format(Number(n) || 0);
+  } catch (e) {
+    return String(Number(n) || 0);
+  }
+}
+
+function draw() {
+  let s = null;
+  try {
+    s = JSON.parse(TW && TW.chatData);
+  } catch (e) {
+    s = null;
+  }
+  if (!s || typeof s !== 'object') return;
+
+  $('rid').textContent = s.id ? ('#' + String(s.id)) : '#-';
+  $('pot').textContent = 'Pot ' + fmt(s.pot);
+  $('bet').textContent = 'Bet ' + fmt(s.b);
+
+  const p0 = s.p0 ? String(s.p0) : 'P1';
+  const p1 = s.p1 ? String(s.p1) : '';
+  $('players').textContent = p1 ? (p0 + ' vs ' + p1) : p0;
+  $('pick').textContent = side(s.pk);
+  $('out').textContent = side(s.out);
+  $('pay').textContent = s.pay ? ('+' + fmt(s.pay)) : '0';
+
+  const st = $('status');
+  const ph = s.ph || 'pick';
+  if (ph === 'pick') {
+    st.textContent = s.turn === 1 ? 'Your turn: choose Heads or Tails' : ('Waiting for ' + p0);
+    st.className = 'st wait';
+  } else if (ph === 'timeout') {
+    if (s.win === 1) {
+      st.textContent = 'Timeout win! +' + fmt(s.pay);
+      st.className = 'st win';
+    } else {
+      st.textContent = 'Timed out';
+      st.className = 'st lose';
+    }
+  } else {
+    if (s.win === 1) {
+      st.textContent = 'You won +' + fmt(s.pay) + '!';
+      st.className = 'st win';
+    } else if (s.win === -1) {
+      st.textContent = 'You lost';
+      st.className = 'st lose';
+    } else {
+      st.textContent = 'Settled';
+      st.className = 'st';
+    }
+  }
+
+  const sh = s.sh ? String(s.sh) : '-';
+  $('fair').textContent = s.ss ? ('Seed: ' + String(s.ss)) : ('Hash: ' + sh);
+}
+
+if (TW) {
+  TW.onEvent('chatDataChanged', draw);
+  if (TW.ready) TW.ready();
+}
+draw();
+</script>
