@@ -356,3 +356,66 @@ test('refreshHomeWidget resends deleted widget, ignores not-modified, and honors
     (err) => err instanceof BotApiError && err.code === 403,
   );
 });
+
+test('home falls back to rich card on INPUT_MEDIA_WIDGET_NOT_ALLOWED for /start, h:daily, and h:tab:t with buttons intact', async () => {
+  resetTestEnv();
+  await ensureUser({ tgId: 80, firstName: 'CardFallback', startedDm: true });
+  let nextMsgId = 700;
+  setApiMock('sendWidget', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'sendWidget');
+  });
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'editMessageWidgetData');
+  });
+  setApiMock('sendRichMessage', async () => ({ message_id: ++nextMsgId }));
+  setApiMock('editMessageText', async () => ({ ok: true }));
+
+  const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+  const sent = await sendHomeWidget(80, 80, { nowMs });
+  assert.equal(sent.message_id, 701);
+  assert.equal((await getUser(80)).homeWidgetMsgId, 701);
+
+  const initialCard = apiCalls.find((c) => c.method === 'sendRichMessage');
+  assert.ok(initialCard);
+  assert.equal(initialCard.params.chat_id, 80);
+  assert.ok(Array.isArray(initialCard.params.rich_message?.blocks));
+  const initialBtns = initialCard.params.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.equal(initialBtns.includes('h:daily'), true);
+  assert.equal(initialBtns.includes('h:tab:t'), true);
+  assert.equal(initialBtns.includes('h:ref'), true);
+
+  const toasts = [];
+  await handleHomeAction({
+    chatId: 80,
+    tgId: 80,
+    messageId: 701,
+    action: 'h:daily',
+    replyToast: async (text, alert) => toasts.push({ text, alert }),
+    nowMs,
+  });
+  assert.equal((await getUser(80)).balance, 1200);
+  const dailyEdit = apiCalls.filter((c) => c.method === 'editMessageText').at(-1);
+  assert.ok(dailyEdit);
+  assert.equal(dailyEdit.params.message_id, 701);
+  const dailyText = dailyEdit.params.rich_message.blocks.map((b) => b.text).join('\n');
+  assert.equal(dailyText.includes('1,200') || dailyText.includes('1200'), true);
+  const dailyBtns = dailyEdit.params.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.equal(dailyBtns.includes('h:tab:t'), true);
+
+  await handleHomeAction({
+    chatId: 80,
+    tgId: 80,
+    messageId: 701,
+    action: 'h:tab:t',
+    replyToast: async (text, alert) => toasts.push({ text, alert }),
+    nowMs,
+  });
+  const tabEdit = apiCalls.filter((c) => c.method === 'editMessageText').at(-1);
+  assert.ok(tabEdit);
+  const tabText = tabEdit.params.rich_message.blocks.map((b) => b.text).join('\n');
+  assert.equal(tabText.includes('#1'), true);
+  const tabBtns = tabEdit.params.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.equal(tabBtns.includes('h:tab:h'), true);
+  assert.equal(tabBtns.includes('h:ref'), true);
+});
+

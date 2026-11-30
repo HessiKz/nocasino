@@ -584,3 +584,86 @@ test('joinLobby refunds joiner if lobby transitions to cancelled mid-debit and s
   assert.equal((await getUser(601)).balance, 1000);
 });
 
+test('solo and 2P rooms fall back cleanly to rich cards on INPUT_MEDIA_WIDGET_NOT_ALLOWED without leaking serverSeed', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+
+  let mid = 800;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('editMessageText', async () => ({ ok: true }));
+  setApiMock('sendWidget', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'sendWidget');
+  });
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'editMessageWidgetData');
+  });
+
+  // 1. Solo room fallback
+  await ensureUser({ tgId: 701, firstName: 'SoloFallback', startedDm: true });
+  const solo = await createSoloRoom({ gameId: '_selftest_flip', tgId: 701, bet: 25, allowHidden: true });
+  assert.equal(solo.ok, true);
+
+  const soloCardCall = apiCalls.find((c) => c.method === 'sendRichMessage' && c.params.chat_id === 701);
+  assert.ok(soloCardCall);
+  const soloCardText = soloCardCall.params.rich_message.blocks.map((b) => b.text).join('\n');
+  assert.equal(soloCardText.includes(solo.room.serverSeed), false, 'active DM card must never leak serverSeed');
+  assert.equal(soloCardText.includes(solo.room.seedHash.slice(0, 16)), true);
+  const soloBtns = soloCardCall.params.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.equal(soloBtns.includes(`g:${solo.room.roomId}:h`), true);
+  assert.equal(soloBtns.includes(`g:${solo.room.roomId}:t`), true);
+
+  const soloAct = await handleRoomAction({ roomId: solo.room.roomId, tgId: 701, action: 'h' });
+  assert.equal(soloAct.ok, true);
+  assert.equal(soloAct.finished, true);
+  const soloEditCall = apiCalls.filter((c) => c.method === 'editMessageText' && c.params.chat_id === 701).at(-1);
+  assert.ok(soloEditCall);
+  const soloSettledText = soloEditCall.params.rich_message.blocks.map((b) => b.text).join('\n');
+  assert.equal(soloSettledText.includes(solo.room.serverSeed), true, 'settled DM card reveals serverSeed');
+
+  const soloVer = await verifyRoom(solo.room.roomId);
+  assert.equal(soloVer.ok, true);
+
+  // 2. 2P group room fallback
+  apiCalls.length = 0;
+  await ensureUser({ tgId: 702, firstName: 'HostFallback', startedDm: true });
+  await ensureUser({ tgId: 703, firstName: 'GuestFallback', startedDm: true });
+
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 702,
+    chatId: -100702,
+    bet: 50,
+    allowHidden: true,
+  });
+  assert.equal(created.ok, true);
+  assert.equal((await joinLobby({ roomId: created.room.roomId, tgId: 703 })).ok, true);
+
+  const started = await startRoom({ roomId: created.room.roomId, actorTgId: 702 });
+  assert.equal(started.ok, true);
+
+  const roomRowActive = await db.select().from(rooms).where(eq(rooms.roomId, created.room.roomId)).get();
+  const dmP1 = apiCalls.find((c) => c.method === 'sendRichMessage' && c.params.chat_id === 702);
+  const dmP2 = apiCalls.find((c) => c.method === 'sendRichMessage' && c.params.chat_id === 703);
+  assert.ok(dmP1);
+  assert.ok(dmP2);
+
+  const dmP1Text = dmP1.params.rich_message.blocks.map((b) => b.text).join('\n');
+  const dmP2Text = dmP2.params.rich_message.blocks.map((b) => b.text).join('\n');
+  assert.equal(dmP1Text.includes(roomRowActive.serverSeed), false);
+  assert.equal(dmP2Text.includes(roomRowActive.serverSeed), false);
+  assert.equal(dmP1.params.reply_markup.inline_keyboard.flat().some((b) => b.callback_data === `g:${created.room.roomId}:h`), true);
+
+  const act2p = await handleRoomAction({ roomId: created.room.roomId, tgId: 702, action: 'h' });
+  assert.equal(act2p.ok, true);
+  assert.equal(act2p.finished, true);
+  assert.equal((await getUser(702)).balance + (await getUser(703)).balance, 2000);
+
+  const editP1 = apiCalls.filter((c) => c.method === 'editMessageText' && c.params.chat_id === 702).at(-1);
+  const editP2 = apiCalls.filter((c) => c.method === 'editMessageText' && c.params.chat_id === 703).at(-1);
+  assert.ok(editP1);
+  assert.ok(editP2);
+  assert.equal(editP1.params.rich_message.blocks.map((b) => b.text).join('\n').includes(roomRowActive.serverSeed), true);
+  assert.equal(editP2.params.rich_message.blocks.map((b) => b.text).join('\n').includes(roomRowActive.serverSeed), true);
+});
