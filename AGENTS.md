@@ -1,0 +1,41 @@
+# Agent Handoff Instructions (`nocasino`)
+
+This repository contains the complete design specification, TDD implementation plan, and vendored reference skills for building the **`nocasino` v1 platform foundation** (a Telegram social-casino superapp hosted on Telegram Serverless with Bot API 10.4 HTML widgets).
+
+## Mandatory Reading Order (Before Writing Any Code)
+
+1. **Design Specification:** [`docs/superpowers/specs/2026-11-30-nocasino-platform-design.md`](docs/superpowers/specs/2026-11-30-nocasino-platform-design.md)
+2. **Implementation Plan (10 TDD Tasks):** [`docs/superpowers/plans/2026-11-30-nocasino-platform.md`](docs/superpowers/plans/2026-11-30-nocasino-platform.md)
+3. **Vendored Skills & Validators Index:** [`skills/README.md`](skills/README.md)
+   - Telegram Serverless runtime & linter: `skills/telegram-serverless/SKILL.md` + `references/runtime.md`
+   - Telegram HTML Widgets validator & rules: `skills/telegram-widget/SKILL.md` + `scripts/widget.py`
+   - Telegram Bot API 10.3/10.4 widgets & rich messages: `skills/telegram-skills/tg-widgets/SKILL.md` + `tg-rich-messages/SKILL.md` + `tg-bot-ops/SKILL.md`
+   - Superpowers workflow: `skills/superpowers/skills/`
+
+## Required Execution Workflow
+
+Execute [`docs/superpowers/plans/2026-11-30-nocasino-platform.md`](docs/superpowers/plans/2026-11-30-nocasino-platform.md) task-by-task using:
+- **`skills/superpowers/skills/subagent-driven-development/SKILL.md`** (recommended when subagents are available), OR
+- **`skills/superpowers/skills/executing-plans/SKILL.md`** (inline execution).
+
+Follow `test-driven-development` (red -> green -> commit per task) and `verification-before-completion` (evidence from running commands before claiming success).
+
+## Non-Negotiable Platform Rules
+
+1. **Deployable paths only:** `schema.js`, `lib/**/*.js`, flat `handlers/<update_type>.js`. Keep build/test scripts in `scripts/*.mjs` and `tests/**/*.mjs` (no stray `.js` files in root).
+2. **Bare imports only in deployed code:** `'sdk'`, `'sdk/db'`, `'schema'`, `'lib/<path>'`. Never use `./`, `../`, `.js` extensions, `require()`, runtime npm packages, Node built-ins, `Buffer`, `process.env`, or `setTimeout`/`setInterval`.
+3. **SQLite rules (`schema.js`):** All `db` calls are `async`; never use `.references()` or `foreignKey()`; use 64-bit integer IDs and plain numeric timestamps; never rely on undocumented `db.transaction()`.
+4. **Widget sandbox & budgets:** Every widget in `widgets-src/*.html` must compile to `<= 3,800` B zlib (`4,096` B hard max), render cleanly at `320×560 px` without scrolling, keep `chat_data <= 1,024` B (sanitized against URLs), and exit `0` under `python3 -B skills/telegram-widget/scripts/widget.py check`.
+5. **Inline button styles:** Only `'primary'`, `'success'`, `'danger'`, or omitted — never `style: 'disabled'`.
+6. **Fun-only sticker isolation:** Future `🎲`/`🎰` sticker plugins (`kind: 'sticker'`) must always enforce `cashoutEligible: false`.
+7. **Secrets safety:** Never commit `.tgcloud/` credentials or bot tokens.
+
+## Verification Gate
+
+Once Tasks 1–10 are complete, this single command must pass with exit code `0` and zero errors:
+
+```bash
+npm run check
+```
+
+(`build:widgets` -> `node skills/telegram-serverless/scripts/lint-project.mjs . --offline` -> `node --test --import ./tests/helpers/loader.mjs tests/*.test.mjs`)

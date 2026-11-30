@@ -1,0 +1,7 @@
+interface:
+  display_name: "Telegram Serverless"
+  short_description: "Build, run, and deploy bots on Telegram's first-party Serverless platform with tgcloud"
+  default_prompt: "Use $telegram-serverless to create, change, test, or deploy a Telegram Serverless (tgcloud) bot. Inspect the project first, reuse existing CLI access, and never ask for tokens in chat."
+
+policy:
+  allow_implicit_invocation: true

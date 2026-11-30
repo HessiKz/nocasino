@@ -1,0 +1,64 @@
+# Example GitHub Actions workflow for a Telegram Serverless bot project.
+# Copy into your bot repository as .github/workflows/deploy.yml and adapt.
+#
+# Secrets:  TGCLOUD_TOKEN   the bot's Serverless CLI access token (@BotFather → Serverless → CLI Access)
+# Vars:     SMOKE_CHAT_ID   a chat id that may receive test messages (usually a maintainer's user id)
+#
+# Rules this workflow follows:
+#   - `login` is never run in CI; TGCLOUD_TOKEN is the documented alternative.
+#   - pull requests only preview schema changes (`migrate --dry-run`).
+#   - main applies safe migrations only; warning-class changes are left for a human.
+#   - never `push --force`, never `migrate --yes`, never `webhook sync --drop-pending`.
+#   - `push` in a non-TTY shell deletes cloud modules that are missing locally without a prompt,
+#     which is intended for a full-repository deploy.
+
+name: deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Preview schema changes (nothing applied)
+        run: npx tgcloud --no-pager migrate --local --dry-run
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+
+  deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Deploy modules (rejects on revision conflict)
+        run: npx tgcloud --no-pager push
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+      - name: Apply safe schema changes only
+        run: npx tgcloud --no-pager migrate --safe
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+      - name: Webhook health
+        run: npx tgcloud --no-pager webhook
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+      - name: Smoke test (sends a real /start reply to SMOKE_CHAT_ID)
+        run: >
+          npx tgcloud --no-pager run handlers/message
+          '{ message_id: 1, date: 1725600000, chat: { id: ${{ vars.SMOKE_CHAT_ID }}, type: "private" }, from: { id: ${{ vars.SMOKE_CHAT_ID }}, is_bot: false, first_name: "CI" }, text: "/start" }'
+          --ctx '{ update: { update_id: ${{ github.run_number }} } }'
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
