@@ -98,4 +98,8 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   const flipBuilt = runWidgetCheck('-', sampleFlipPick, FLIP_HTML);
   assert.equal(flipBuilt.stats.compressed_bytes > 0 && flipBuilt.stats.compressed_bytes <= 3800, true);
   runWidgetCheck('-', sampleFlipSettled, FLIP_HTML);
+
+  assert.match(FLIP_HTML, /id="faceH"/);
+  assert.match(FLIP_HTML, /id="faceT"/);
+  assert.match(FLIP_HTML, /prefers-reduced-motion/);
 });
