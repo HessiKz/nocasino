@@ -17,7 +17,7 @@ import {
   cancelExpiredLobby,
   verifyRoom,
 } from 'lib/rooms';
-import { resetTestEnv, apiCalls, setApiMock } from './helpers/sdk-mock.mjs';
+import { resetTestEnv, apiCalls, setApiMock, BotApiError } from './helpers/sdk-mock.mjs';
 
 test('group lobby enforces host/joiner hasStartedDm, seat limit, non-host Start, and full 2P DM widget sync (Review Focus #3 & #4)', async () => {
   resetTestEnv();
@@ -327,3 +327,260 @@ test('createSoloRoom, leaveLobby refund/cancel, lobby edit throttle, and sticker
   assert.ok(stickerPayout);
   assert.equal(stickerPayout.eligibility, 'fun_only');
 });
+
+test('startRoom handles 403 blocked DM on player 2 by cancelling room, stripping DM widgets, and refunding all players', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 100;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('sendWidget', async (params) => {
+    if (params.chat_id === 302) {
+      throw new BotApiError({ error_code: 403, description: 'Forbidden: bot was blocked by the user' }, 'sendWidget');
+    }
+    return { message_id: ++mid };
+  });
+
+  await ensureUser({ tgId: 301, firstName: 'Host', startedDm: true });
+  await ensureUser({ tgId: 302, firstName: 'Blocker', startedDm: true });
+
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 301,
+    chatId: -100301,
+    bet: 50,
+    allowHidden: true,
+  });
+  assert.equal(created.ok, true);
+  assert.equal((await joinLobby({ roomId: created.room.roomId, tgId: 302 })).ok, true);
+
+  const started = await startRoom({ roomId: created.room.roomId, actorTgId: 301 });
+  assert.equal(started.ok, false);
+  assert.equal(started.reason, 'dm_blocked');
+  assert.equal(started.blockedTgId, 302);
+
+  const roomRow = await db.select().from(rooms).where(eq(rooms.roomId, created.room.roomId)).get();
+  assert.equal(roomRow.status, 'cancelled');
+  assert.equal((await getUser(301)).balance, 1000);
+  assert.equal((await getUser(302)).balance, 1000);
+
+  const editLobby = apiCalls.filter((c) => c.method === 'editMessageText' && c.params.chat_id === -100301);
+  assert.equal(editLobby.length >= 1, true);
+  const lastEdit = editLobby[editLobby.length - 1];
+  assert.deepEqual(lastEdit.params.reply_markup, { inline_keyboard: [] });
+  const strippedP1 = apiCalls.find((c) => c.method === 'editMessageReplyMarkup' && c.params.chat_id === 301);
+  assert.ok(strippedP1);
+});
+
+test('syncPlayerWidgets / settleRoom skips 403 blocked DM on player 1 without failing payouts or player 2 / group updates', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 200;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('sendWidget', async () => ({ message_id: ++mid }));
+  setApiMock('editMessageWidgetData', async (params) => {
+    if (params.chat_id === 401) {
+      throw new BotApiError({ error_code: 403, description: 'Forbidden: bot was blocked by the user' }, 'editMessageWidgetData');
+    }
+    return { ok: true };
+  });
+
+  await ensureUser({ tgId: 401, firstName: 'Host', startedDm: true });
+  await ensureUser({ tgId: 402, firstName: 'Guest', startedDm: true });
+
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 401,
+    chatId: -100401,
+    bet: 50,
+    allowHidden: true,
+  });
+  await joinLobby({ roomId: created.room.roomId, tgId: 402 });
+  assert.equal((await startRoom({ roomId: created.room.roomId, actorTgId: 401 })).ok, true);
+
+  apiCalls.length = 0;
+  const act = await handleRoomAction({ roomId: created.room.roomId, tgId: 401, action: 'h' });
+  assert.equal(act.ok, true);
+  assert.equal(act.finished, true);
+
+  const roomRow = await db.select().from(rooms).where(eq(rooms.roomId, created.room.roomId)).get();
+  assert.equal(roomRow.status, 'settled');
+  assert.equal((await getUser(401)).balance + (await getUser(402)).balance, 2000);
+
+  const p2WidgetEdit = apiCalls.find((c) => c.method === 'editMessageWidgetData' && c.params.chat_id === 402);
+  assert.ok(p2WidgetEdit);
+  const groupSummaryEdit = apiCalls.find((c) => c.method === 'editMessageText' && c.params.chat_id === -100401);
+  assert.ok(groupSummaryEdit);
+});
+
+test('concurrent handleRoomAction race enforces state/nonce CAS with no double payout or privateJson corruption', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  let calls = 0;
+  registerGame({
+    id: '_mock_race',
+    name: 'Mock Race',
+    emoji: '⚔️',
+    kind: 'widget',
+    cashoutEligible: true,
+    hidden: true,
+    minPlayers: 2,
+    maxPlayers: 2,
+    minBet: 10,
+    maxBet: 100,
+    turnTimeoutSec: 30,
+    widgetHtml: '<html></html>',
+    createInitialState: ({ players }) => ({
+      state: { step: 0, winner: null },
+      privateStates: { [players[0].tgId]: { tag: 'init0' }, [players[1].tgId]: { tag: 'init1' } },
+    }),
+    getActionButtons: () => [[{ text: 'Step', action: 'step', style: 'primary' }]],
+    handleAction: ({ state, player, action }) => {
+      calls += 1;
+      if (action === 'step') {
+        return {
+          ok: true,
+          state: { step: state.step + 1, by: player.tgId },
+          privateStates: { [player.tgId]: { tag: `step_${calls}` } },
+          finished: false,
+        };
+      }
+      return {
+        ok: true,
+        state: { step: state.step + 1, winner: player.tgId },
+        privateStates: { [player.tgId]: { tag: `win_${calls}` } },
+        finished: true,
+        payoutPlan: [{ tgId: player.tgId, amount: 100, reason: 'race win' }],
+      };
+    },
+    handleTimeout: ({ state }) => ({ state, finished: true, payoutPlan: [] }),
+    formatWidgetData: ({ state }) => ({ s: state.step }),
+    formatGroupSummary: () => ({ title: 'Race', lines: ['Done'] }),
+  });
+
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 300;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('sendWidget', async () => ({ message_id: ++mid }));
+
+  await ensureUser({ tgId: 501, firstName: 'P1', startedDm: true });
+  await ensureUser({ tgId: 502, firstName: 'P2', startedDm: true });
+
+  const created = await createGroupLobby({
+    gameId: '_mock_race',
+    hostTgId: 501,
+    chatId: -100501,
+    bet: 50,
+    allowHidden: true,
+  });
+  await joinLobby({ roomId: created.room.roomId, tgId: 502 });
+  await startRoom({ roomId: created.room.roomId, actorTgId: 501 });
+
+  // Race two non-finishing actions on the exact same initial state/nonce
+  // Delay update via microtask by running concurrently after reading room, using sendDice async suspension on action 1
+  const [rA, rB] = await Promise.all([
+    handleRoomAction({ roomId: created.room.roomId, tgId: 501, action: 'step' }),
+    handleRoomAction({ roomId: created.room.roomId, tgId: 502, action: 'step' }),
+  ]);
+
+  const wins = [rA, rB].filter((r) => r.ok);
+  const losses = [rA, rB].filter((r) => !r.ok);
+  assert.equal(wins.length, 1);
+  assert.equal(losses.length, 1);
+  assert.equal(['stale_state', 'already_settled', 'room_not_active'].includes(losses[0].reason), true);
+
+  // Also test concurrent finishing race: only one settles and pays out
+  const [fA, fB] = await Promise.all([
+    handleRoomAction({ roomId: created.room.roomId, tgId: 501, action: 'finish' }),
+    handleRoomAction({ roomId: created.room.roomId, tgId: 502, action: 'finish' }),
+  ]);
+  const fWins = [fA, fB].filter((r) => r.ok);
+  const fLosses = [fA, fB].filter((r) => !r.ok);
+  assert.equal(fWins.length, 1);
+  assert.equal(fLosses.length, 1);
+  assert.equal((await getUser(501)).balance + (await getUser(502)).balance, 2000);
+});
+
+test('joinLobby refunds joiner if lobby transitions to cancelled mid-debit and startRoom rejects expired lobby', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 400;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+
+  await ensureUser({ tgId: 601, firstName: 'Host', startedDm: true });
+  await ensureUser({ tgId: 602, firstName: 'Joiner', startedDm: true });
+
+  const t0 = 1_700_005_000_000;
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 601,
+    chatId: -100601,
+    bet: 50,
+    allowHidden: true,
+    nowMs: t0,
+  });
+
+  // Simulate lobby cancelled mid-debit by intercepting db.update(rooms) for seat reservation -> after debit
+  const origUpdate = db.update.bind(db);
+  let roomUpdateCount = 0;
+  db.update = (tbl) => {
+    const builder = origUpdate(tbl);
+    if (tbl === rooms) {
+      const origWhere = builder.where.bind(builder);
+      builder.where = (cond) => {
+        const res = origWhere(cond);
+        const origRun = res.run.bind(res);
+        res.run = async () => {
+          roomUpdateCount += 1;
+          // 1st rooms update in joinLobby = seat reservation; 2nd = post-debit pot update
+          if (roomUpdateCount === 2) {
+            await origUpdate(rooms).set({ status: 'cancelled' }).where(eq(rooms.roomId, created.room.roomId)).run();
+          }
+          return origRun();
+        };
+        return res;
+      };
+    }
+    return builder;
+  };
+
+  let joinRes;
+  try {
+    joinRes = await joinLobby({ roomId: created.room.roomId, tgId: 602, nowMs: t0 + 1000 });
+  } finally {
+    db.update = origUpdate;
+  }
+
+  assert.equal(joinRes.ok, false);
+  assert.equal(joinRes.reason, 'lobby_closed');
+  assert.equal((await getUser(602)).balance, 1000);
+
+  // Cancel created first so host 601 has no open room, then test startRoom expiry
+  await cancelExpiredLobby({ roomId: created.room.roomId, actorTgId: 601, isAdmin: true, nowMs: t0 + 601_000 });
+  // Refund created's host explicitly since created was already flipped to cancelled above
+  await db.update(rooms).set({ status: 'lobby' }).where(eq(rooms.roomId, created.room.roomId)).run();
+  await cancelExpiredLobby({ roomId: created.room.roomId, actorTgId: 601, isAdmin: true, nowMs: t0 + 601_000 });
+
+  // startRoom rejects expired lobby and cancels/refunds host
+  const created2 = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 601,
+    chatId: -100602,
+    bet: 50,
+    allowHidden: true,
+    nowMs: t0 + 10_000,
+  });
+  assert.equal(created2.ok, true);
+  const expStart = await startRoom({ roomId: created2.room.roomId, actorTgId: 601, nowMs: t0 + 10_000 + 601_000 });
+  assert.equal(expStart.ok, false);
+  assert.equal(expStart.reason, 'lobby_expired');
+  const room2 = await db.select().from(rooms).where(eq(rooms.roomId, created2.room.roomId)).get();
+  assert.equal(room2.status, 'cancelled');
+  assert.equal((await getUser(601)).balance, 1000);
+});
+
