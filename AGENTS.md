@@ -10,6 +10,7 @@ This repository contains the complete design specification, TDD implementation p
    - Telegram Serverless runtime & linter: `skills/telegram-serverless/SKILL.md` + `references/runtime.md`
    - Telegram HTML Widgets validator & rules: `skills/telegram-widget/SKILL.md` + `scripts/widget.py`
    - Telegram Bot API 10.3/10.4 widgets & rich messages: `skills/telegram-skills/tg-widgets/SKILL.md` + `tg-rich-messages/SKILL.md` + `tg-bot-ops/SKILL.md`
+   - Telegram Bot UI design, screens, keyboards, widget design system & Bot API 10.5 lookup: `skills/telegram-bot-ui/SKILL.md` + `references/floor.md` + `references/widget-design-system.md`
    - Superpowers workflow: `skills/superpowers/skills/`
 4. **Adding New Games (`GamePlugin` & Widget Guide):** [`docs/ADDING_GAMES.md`](docs/ADDING_GAMES.md)
 

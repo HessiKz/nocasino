@@ -135,7 +135,7 @@ Follow these steps in order using TDD:
 
 ## 4. Telegram HTML Widget Authoring Guide & Sandbox Pitfalls
 
-Telegram renders widgets inside a QuickJS + strict HTML/CSS profile (`skills/telegram-widget/references/widget-rules.md`). `scripts/build-widgets.mjs` and `widget.py check` enforce these rules statically:
+Telegram renders widgets inside a QuickJS + strict HTML/CSS profile (`skills/telegram-widget/references/widget-rules.md`). `scripts/build-widgets.mjs` and `widget.py check` enforce these rules statically. For broader Telegram Bot UI design patterns (bubble tokens, typography, button styles, state revisions, and Bot API 10.5 reference lookups), also consult `skills/telegram-bot-ui/` (especially `references/widget-design-system.md`, `references/widget-patterns.md`, `references/buttons-and-styles.md`, and `scripts/tgui.py`).
 
 ### 4.1 Hard Size & Viewport Budgets
 

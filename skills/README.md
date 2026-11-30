@@ -9,6 +9,7 @@ This directory contains MIT-licensed reference skill suites vendored into `nocas
 | `skills/telegram-serverless/` | https://github.com/yousifraad01/Telegram-Serverless-Skill | MIT ([`LICENSE`](telegram-serverless/LICENSE)) | Copyright (c) 2026 yousifraad01 |
 | `skills/telegram-widget/` | https://github.com/HappySean2845/telegram-widget-skill | MIT ([`LICENSE`](telegram-widget/LICENSE)) | Copyright (c) 2026 HappySean2845 |
 | `skills/telegram-skills/` | https://github.com/serejaris/telegram-skills | MIT ([`LICENSE`](telegram-skills/LICENSE)) | Copyright (c) 2026 serejaris |
+| `skills/telegram-bot-ui/` | https://github.com/hlibsuslov/telegram-bot-ui | MIT ([`LICENSE`](telegram-bot-ui/LICENSE)) | Copyright (c) 2026 telegram-bot-ui contributors |
 | `skills/superpowers/` | https://github.com/obra/superpowers | MIT ([`LICENSE`](superpowers/LICENSE)) | Copyright (c) 2025 Jesse Vincent |
 
 ---
@@ -61,7 +62,24 @@ Selected Telegram Bot API skills from `serejaris/telegram-skills`:
 
 ---
 
-## 4. `skills/superpowers/`
+## 4. `skills/telegram-bot-ui/`
+
+Comprehensive Telegram Bot UI design, auditing, and Bot API 10.5 lookup skill (`v3.3.0`, vendored from `hlibsuslov/telegram-bot-ui` at commit `b27db2868b01998b65b117cbbe43cbe27ded4fc4`). Teaches Telegram message/screen design, inline & reply keyboards, button styles, microcopy, navigation flows, ephemeral/personal group replies, Rich Messages, HTML widget design systems & state patterns, Mini App guidelines, and offline Bot API / WebApp catalog lookups.
+
+- **Entry skill**: [`SKILL.md`](telegram-bot-ui/SKILL.md)
+- **Script to run**:
+  - `python3 -B skills/telegram-bot-ui/scripts/tgui.py <group> ...` — Offline stdlib CLI (`lookup`, `check`, `widget`, `examples`, `patterns`, `profile`, `map`, `doctor`, etc.).
+- **Command Playbooks & Core References**:
+  - [`commands/`](telegram-bot-ui/commands/) — Playbooks for `start`, `audit`, `improve`, `fix`, `build`, `post`, `widget`, `mini-app`, `emoji`, `agent-bot`, `map`, `lookup`.
+  - [`references/INDEX.md`](telegram-bot-ui/references/INDEX.md) — Index of all UI design references.
+  - [`references/floor.md`](telegram-bot-ui/references/floor.md) — Mandatory per-surface UI invariants and definition of done.
+  - [`references/widget-design-system.md`](telegram-bot-ui/references/widget-design-system.md), [`references/widget-patterns.md`](telegram-bot-ui/references/widget-patterns.md), [`references/widgets.md`](telegram-bot-ui/references/widgets.md) — HTML widget tokens, typography, state revisions, and patterns.
+  - [`references/buttons-and-styles.md`](telegram-bot-ui/references/buttons-and-styles.md), [`references/inline-keyboards.md`](telegram-bot-ui/references/inline-keyboards.md), [`references/navigation-and-flows.md`](telegram-bot-ui/references/navigation-and-flows.md), [`references/message-patterns.md`](telegram-bot-ui/references/message-patterns.md) — Screen anatomy, button coloring, flows, and copy patterns.
+- **Recipes / Examples / Offline Data**: [`recipes/`](telegram-bot-ui/recipes/), [`examples/`](telegram-bot-ui/examples/), and [`data/`](telegram-bot-ui/data/) (Bot API 10.5 & `Telegram.WebApp` catalogs).
+
+---
+
+## 5. `skills/superpowers/`
 
 Engineering workflow and discipline skills from `obra/superpowers` (`README.md` and `skills/`).
 
