@@ -1,0 +1,16 @@
+{
+  "name": "nocasino",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:widgets": "node scripts/build-widgets.mjs",
+    "lint:serverless": "node skills/telegram-serverless/scripts/lint-project.mjs . --offline",
+    "test": "node --test --import ./tests/helpers/loader.mjs tests/*.test.mjs",
+    "check": "node scripts/check-all.mjs",
+    "deploy": "npm run check && npx tgcloud push"
+  },
+  "devDependencies": {
+    "@tgcloud/cli": "^0.1.2"
+  }
+}
