@@ -29,6 +29,7 @@ Follow `test-driven-development` (red -> green -> commit per task) and `verifica
 5. **Inline button styles:** Only `'primary'`, `'success'`, `'danger'`, or omitted — never `style: 'disabled'`.
 6. **Fun-only sticker isolation:** Future `🎲`/`🎰` sticker plugins (`kind: 'sticker'`) must always enforce `cashoutEligible: false`.
 7. **Secrets safety:** Never commit `.tgcloud/` credentials or bot tokens.
+8. **Mandatory UI screenshots:** On every UI change or feature added (HTML widgets, game views, cards, or interactive previews), render fresh PNG screenshots of the working UI across key states (e.g. via `python3 -B skills/telegram-widget/scripts/widget.py render` in light & dark themes, or headless browser for web UIs), visually verify them, and embed the screenshots directly in your response to the user.
 
 ## Verification Gate
 
