@@ -14,7 +14,8 @@ import {
   handleHomeAction,
 } from 'lib/home';
 import { handleAdminCommand, isAdmin, ensureBootstrapAdmins } from 'lib/admin';
-import { db } from 'sdk';
+import { registerGame, clearRegistryForTest } from 'lib/games/registry';
+import { BotApiError, db } from 'sdk';
 import { eq } from 'sdk/db';
 import { admins, users, walletOps } from 'schema';
 import { BOOTSTRAP_ADMIN_IDS } from 'lib/config';
@@ -157,7 +158,7 @@ test('home actions handle daily claim, comeback pre-commit + play, tab switch, a
 test('admin credit/debit/ban/unban/history/add/remove/selftest guards non-admins, group chats, and last admin', async () => {
   resetTestEnv();
   await ensureUser({ tgId: 50, firstName: 'Admin', startedDm: true });
-  await ensureUser({ tgId: 51, firstName: 'Player', startedDm: true });
+  await ensureUser({ tgId: 51, firstName: 'Player\nFakeLine', startedDm: true });
   await db.insert(admins).values({ tgId: 50, addedBy: 50, createdAt: 1 }).run();
   assert.equal(await isAdmin(50), true);
 
@@ -205,6 +206,8 @@ test('admin credit/debit/ban/unban/history/add/remove/selftest guards non-admins
   }).run();
   const hist = await handleAdminCommand({ chat: { id: 50, type: 'private' }, from: { id: 50 } }, ['history', '51', '5']);
   assert.equal(hist.includes('healed'), true);
+  assert.equal(hist.split('\n')[0].includes('FakeLine'), true);
+  assert.equal(hist.split('\n')[0].includes('Player FakeLine'), true);
 
   const unban = await handleAdminCommand({ chat: { id: 50, type: 'private' }, from: { id: 50 } }, ['unban', '51']);
   assert.equal(/unbanned/i.test(unban), true);
@@ -235,4 +238,121 @@ test('ensureBootstrapAdmins seeds BOOTSTRAP_ADMIN_IDS when admins table is empty
   for (const id of BOOTSTRAP_ADMIN_IDS) {
     assert.equal(await isAdmin(id), true);
   }
+});
+
+test('buildHomePayload gracefully trims worst-case multi-byte UTF-8 payloads to <= 1024 bytes', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  const noop = () => {};
+  try {
+    for (let i = 1; i <= 6; i++) {
+      registerGame({
+        id: `mb_${i}`,
+        name: '龍'.repeat(18),
+        emoji: '🎲',
+        kind: 'widget',
+        cashoutEligible: true,
+        hidden: false,
+        minPlayers: 1,
+        maxPlayers: 4,
+        minBet: 10,
+        maxBet: 1000,
+        turnTimeoutSec: 30,
+        widgetHtml: '<p>x</p>',
+        createInitialState: noop,
+        getActionButtons: () => [],
+        handleAction: noop,
+        handleTimeout: noop,
+        formatWidgetData: noop,
+        formatGroupSummary: noop,
+      });
+    }
+
+    const cjkEmojiName = '🪙' + '龍'.repeat(18); // 20 UTF-16 code units, 58 UTF-8 bytes
+    await ensureUser({ tgId: 60, firstName: cjkEmojiName, startedDm: true });
+
+    for (let i = 1; i <= 5; i++) {
+      const topId = 60 + i;
+      await ensureUser({ tgId: topId, firstName: '龍'.repeat(16), startedDm: true });
+      await applyCreditOp({
+        opKey: `top:${topId}`,
+        tgId: topId,
+        delta: 100000 * i,
+        kind: 'admin_credit',
+        eligibility: 'promo',
+        refType: 'admin',
+        refId: '1',
+      });
+    }
+
+    for (let i = 1; i <= 5; i++) {
+      await applyCreditOp({
+        opKey: `tx:60:${i}`,
+        tgId: 60,
+        delta: 10000,
+        kind: 'admin_credit',
+        eligibility: 'promo',
+        refType: 'admin',
+        refId: '1',
+        note: '龍'.repeat(22), // 22 UTF-16 code units = 66 UTF-8 bytes
+      });
+    }
+
+    const { chatDataJson } = await buildHomePayload(60, {
+      msg: '龍'.repeat(48), // 48 UTF-16 code units = 144 UTF-8 bytes
+      nowMs: Date.UTC(2026, 10, 30, 12, 0, 0),
+    });
+    const byteLen = new TextEncoder().encode(chatDataJson).length;
+    assert.equal(byteLen <= 1024, true, `Expected <= 1024 bytes, got ${byteLen}`);
+    const parsed = JSON.parse(chatDataJson);
+    assert.equal(typeof parsed.n, 'string');
+    assert.equal(parsed.n.length > 0, true);
+  } finally {
+    clearRegistryForTest();
+  }
+});
+
+test('refreshHomeWidget resends deleted widget, ignores not-modified, and honors opts.chatId/messageId', async () => {
+  resetTestEnv();
+  await ensureUser({ tgId: 70, firstName: 'WidgetUser', startedDm: true });
+  let nextMsgId = 500;
+  setApiMock('sendWidget', async () => ({ message_id: ++nextMsgId }));
+
+  // 1. opts.chatId + opts.messageId work even when user.homeWidgetChatId/homeWidgetMsgId are null
+  await refreshHomeWidget(70, { chatId: 70, messageId: 401, msg: 'ViaOpts' });
+  const optEdit = apiCalls.filter((c) => c.method === 'editMessageWidgetData').at(-1);
+  assert.equal(optEdit.params.chat_id, 70);
+  assert.equal(optEdit.params.message_id, 401);
+  assert.equal(apiCalls.some((c) => c.method === 'sendWidget'), false);
+
+  // 2. 'message is not modified' on editMessageWidgetData / editMessageReplyMarkup must NOT resend
+  apiCalls.length = 0;
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: message is not modified' }, 'editMessageWidgetData');
+  });
+  setApiMock('editMessageReplyMarkup', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: message is not modified' }, 'editMessageReplyMarkup');
+  });
+  await refreshHomeWidget(70, { chatId: 70, messageId: 401 });
+  assert.equal(apiCalls.some((c) => c.method === 'sendWidget'), false);
+
+  // 3. 'message to edit not found' falls back to sendWidget and updates stored message_id
+  apiCalls.length = 0;
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: message to edit not found' }, 'editMessageWidgetData');
+  });
+  setApiMock('editMessageReplyMarkup', null);
+  const resent = await refreshHomeWidget(70, { chatId: 70, messageId: 401, msg: 'Resent' });
+  assert.equal(resent.message_id, 501);
+  assert.equal(apiCalls.filter((c) => c.method === 'sendWidget').length, 1);
+  assert.equal((await getUser(70)).homeWidgetMsgId, 501);
+
+  // 4. Non-benign error (e.g. 403 / 500) is re-thrown
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 403, description: 'Forbidden: bot was blocked by the user' }, 'editMessageWidgetData');
+  });
+  await assert.rejects(
+    () => refreshHomeWidget(70),
+    (err) => err instanceof BotApiError && err.code === 403,
+  );
 });
