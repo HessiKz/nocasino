@@ -667,3 +667,65 @@ test('solo and 2P rooms fall back cleanly to rich cards on INPUT_MEDIA_WIDGET_NO
   assert.equal(editP1.params.rich_message.blocks.map((b) => b.text).join('\n').includes(roomRowActive.serverSeed), true);
   assert.equal(editP2.params.rich_message.blocks.map((b) => b.text).join('\n').includes(roomRowActive.serverSeed), true);
 });
+
+test('syncPlayerWidgets edits fallback DM cards in-place on MESSAGE_ID_INVALID and handles deleted DM cards without throwing', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+
+  let mid = 900;
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('sendWidget', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'sendWidget');
+  });
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: MESSAGE_ID_INVALID' }, 'editMessageWidgetData');
+  });
+  setApiMock('editMessageText', async () => ({ ok: true }));
+
+  await ensureUser({ tgId: 710, firstName: 'SoloInvalid', startedDm: true });
+  const solo = await createSoloRoom({ gameId: '_selftest_flip', tgId: 710, bet: 25, allowHidden: true });
+  assert.equal(solo.ok, true);
+
+  apiCalls.length = 0;
+  const soloAct = await handleRoomAction({ roomId: solo.room.roomId, tgId: 710, action: 'h' });
+  assert.equal(soloAct.ok, true);
+  assert.equal(soloAct.finished, true);
+
+  const soloEditCall = apiCalls.filter((c) => c.method === 'editMessageText' && c.params.chat_id === 710).at(-1);
+  assert.ok(soloEditCall);
+  assert.equal(soloEditCall.params.rich_message.blocks.map((b) => b.text).join('\n').includes(solo.room.serverSeed), true);
+
+  // Deleted DM card (editMessageText also throws MESSAGE_ID_INVALID for P1) must not crash settlement or skip P2/group
+  await ensureUser({ tgId: 711, firstName: 'HostDeleted', startedDm: true });
+  await ensureUser({ tgId: 712, firstName: 'GuestAlive', startedDm: true });
+
+  const created = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 711,
+    chatId: -100711,
+    bet: 50,
+    allowHidden: true,
+  });
+  assert.equal(created.ok, true);
+  assert.equal((await joinLobby({ roomId: created.room.roomId, tgId: 712 })).ok, true);
+  assert.equal((await startRoom({ roomId: created.room.roomId, actorTgId: 711 })).ok, true);
+
+  apiCalls.length = 0;
+  setApiMock('editMessageText', async (params) => {
+    if (params.chat_id === 711) {
+      throw new BotApiError({ error_code: 400, description: 'Bad Request: MESSAGE_ID_INVALID' }, 'editMessageText');
+    }
+    return { ok: true };
+  });
+
+  const act2p = await handleRoomAction({ roomId: created.room.roomId, tgId: 711, action: 'h' });
+  assert.equal(act2p.ok, true);
+  assert.equal(act2p.finished, true);
+  assert.equal((await getUser(711)).balance + (await getUser(712)).balance, 2000);
+  const p2Edit = apiCalls.find((c) => c.method === 'editMessageText' && c.params.chat_id === 712);
+  const grpEdit = apiCalls.find((c) => c.method === 'editMessageText' && c.params.chat_id === -100711);
+  assert.ok(p2Edit);
+  assert.ok(grpEdit);
+});

@@ -419,3 +419,68 @@ test('home falls back to rich card on INPUT_MEDIA_WIDGET_NOT_ALLOWED for /start,
   assert.equal(tabBtns.includes('h:ref'), true);
 });
 
+test('refreshHomeWidget edits fallback rich card in-place on MESSAGE_ID_INVALID / widget-not-found without resending, and resends only when editMessageText also fails as deleted', async () => {
+  resetTestEnv();
+  await ensureUser({ tgId: 81, firstName: 'FallbackEdit', startedDm: true });
+  let nextMsgId = 800;
+  setApiMock('sendWidget', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'sendWidget');
+  });
+  setApiMock('sendRichMessage', async () => ({ message_id: ++nextMsgId }));
+  setApiMock('editMessageText', async () => ({ ok: true }));
+
+  const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+  const sent = await sendHomeWidget(81, 81, { nowMs });
+  assert.equal(sent.message_id, 801);
+
+  // 1. editMessageWidgetData throws MESSAGE_ID_INVALID -> editMessageText succeeds in-place, NO resend
+  apiCalls.length = 0;
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: MESSAGE_ID_INVALID' }, 'editMessageWidgetData');
+  });
+  await refreshHomeWidget(81, { chatId: 81, messageId: 801, msg: 'InPlace', nowMs });
+  const inPlaceEdit = apiCalls.filter((c) => c.method === 'editMessageText');
+  assert.equal(inPlaceEdit.length, 1);
+  assert.equal(inPlaceEdit[0].params.message_id, 801);
+  assert.equal(apiCalls.some((c) => c.method === 'sendRichMessage' || c.method === 'sendWidget'), false);
+  assert.equal((await getUser(81)).homeWidgetMsgId, 801);
+
+  // 2. editMessageWidgetData throws "message with widget to edit not found" and editMessageText returns "message is not modified" -> NO resend
+  apiCalls.length = 0;
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError(
+      { error_code: 400, description: 'Bad Request: message with widget to edit not found' },
+      'editMessageWidgetData',
+    );
+  });
+  setApiMock('editMessageText', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: message is not modified' }, 'editMessageText');
+  });
+  await refreshHomeWidget(81, { chatId: 81, messageId: 801, msg: 'Same', nowMs });
+  assert.equal(apiCalls.some((c) => c.method === 'sendRichMessage' || c.method === 'sendWidget'), false);
+  assert.equal((await getUser(81)).homeWidgetMsgId, 801);
+
+  // 3. Both editMessageWidgetData AND editMessageText throw missing/invalid -> resends via sendHomeWidget
+  apiCalls.length = 0;
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: MESSAGE_ID_INVALID' }, 'editMessageWidgetData');
+  });
+  setApiMock('editMessageText', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: message to edit not found' }, 'editMessageText');
+  });
+  const resent1 = await refreshHomeWidget(81, { chatId: 81, messageId: 801, msg: 'Deleted1', nowMs });
+  assert.equal(resent1.message_id, 802);
+  assert.equal(apiCalls.filter((c) => c.method === 'sendRichMessage').length, 1);
+  assert.equal((await getUser(81)).homeWidgetMsgId, 802);
+
+  // 4. Both editMessageWidgetData AND editMessageText throw MESSAGE_ID_INVALID -> resends via sendHomeWidget
+  apiCalls.length = 0;
+  setApiMock('editMessageText', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: MESSAGE_ID_INVALID' }, 'editMessageText');
+  });
+  const resent2 = await refreshHomeWidget(81, { chatId: 81, messageId: 802, msg: 'Deleted2', nowMs });
+  assert.equal(resent2.message_id, 803);
+  assert.equal(apiCalls.filter((c) => c.method === 'sendRichMessage').length, 1);
+  assert.equal((await getUser(81)).homeWidgetMsgId, 803);
+});
+

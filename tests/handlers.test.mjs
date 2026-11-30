@@ -323,3 +323,55 @@ test('banned user and stale callback replay are rejected with zero credit mutati
   );
   assert.equal(apiCalls.length, 0);
 });
+
+test('callback_query always attempts answerCallbackQuery in finally even if downstream throws', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  setApiMock('editMessageWidgetData', async () => {
+    throw new Error('unexpected downstream failure');
+  });
+  setApiMock('answerCallbackQuery', async () => true);
+
+  await ensureUser({ tgId: 40, firstName: 'CrashTest', startedDm: true });
+
+  await assert.rejects(
+    () =>
+      callbackHandler(
+        {
+          id: 'cq-boom',
+          from: { id: 40, first_name: 'CrashTest' },
+          message: { message_id: 901, chat: { id: 40, type: 'private' } },
+          data: 'h:ref',
+        },
+        { update: { update_id: 300 } },
+      ),
+    /unexpected downstream failure/,
+  );
+  // Note: h:ref calls replyToast before refreshHomeWidget; now test an error BEFORE replyToast runs
+  apiCalls.length = 0;
+  setApiMock('editMessageWidgetData', null);
+  const origSelect = db.select.bind(db);
+  db.select = () => {
+    throw new Error('pre-toast db failure');
+  };
+  try {
+    await assert.rejects(
+      () =>
+        callbackHandler(
+          {
+            id: 'cq-pretoast-boom',
+            from: { id: 40, first_name: 'CrashTest' },
+            message: { message_id: 901, chat: { id: 40, type: 'private' } },
+            data: 'h:ref',
+          },
+          { update: { update_id: 301 } },
+        ),
+      /pre-toast db failure/,
+    );
+  } finally {
+    db.select = origSelect;
+  }
+
+  const ans = apiCalls.find((c) => c.method === 'answerCallbackQuery' && c.params.callback_query_id === 'cq-pretoast-boom');
+  assert.ok(ans, 'Expected answerCallbackQuery to be called in finally when pre-toast error occurred');
+});

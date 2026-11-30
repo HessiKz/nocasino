@@ -27,47 +27,48 @@ export default async function (cq, ctx) {
     );
   };
 
-  const claimed = await withUpdateClaim(ctx, async (markCommitted) => {
-    const chat = cq.message?.chat;
-    const messageId = cq.message?.message_id;
-    const tgId = cq.from.id;
+  try {
+    await withUpdateClaim(ctx, async (markCommitted) => {
+      const chat = cq.message?.chat;
+      const messageId = cq.message?.message_id;
+      const tgId = cq.from.id;
 
-    await ensureUser({
-      tgId,
-      firstName: cq.from.first_name,
-      username: cq.from.username ?? null,
-      startedDm: chat?.type === 'private',
-    });
+      await ensureUser({
+        tgId,
+        firstName: cq.from.first_name,
+        username: cq.from.username ?? null,
+        startedDm: chat?.type === 'private',
+      });
 
-    if (isGroupChat(chat)) {
-      await touchGroupMember(chat.id, tgId);
-    }
+      if (isGroupChat(chat)) {
+        await touchGroupMember(chat.id, tgId);
+      }
 
-    const user = await getUser(tgId);
-    if (!user || user.isBanned) {
-      await replyToast('Account banned.', true);
+      const user = await getUser(tgId);
+      if (!user || user.isBanned) {
+        await replyToast('Account banned.', true);
+        markCommitted();
+        return true;
+      }
+
+      await dispatchAction({
+        chat,
+        from: cq.from,
+        messageId,
+        data: cq.data,
+        replyToast,
+      });
+
       markCommitted();
       return true;
-    }
-
-    await dispatchAction({
-      chat,
-      from: cq.from,
-      messageId,
-      data: cq.data,
-      replyToast,
     });
-
-    markCommitted();
-    return true;
-  });
-
-  if (claimed === undefined) {
-    await replyToast('', false);
-    return;
-  }
-
-  if (!answered) {
-    await replyToast('', false);
+  } finally {
+    if (!answered) {
+      try {
+        await replyToast('', false);
+      } catch (toastErr) {
+        console.warn('fallback replyToast failed', { err: String(toastErr?.message || toastErr) });
+      }
+    }
   }
 }
