@@ -94,12 +94,34 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
     ss: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
   };
 
+  const sampleFlipReady = {
+    id: 'rm000001',
+    ph: 'ready',
+    b: 50,
+    pot: 100,
+    p0: 'Alex',
+    p1: 'Bob',
+    turn: 0,
+    pk: 'h',
+    out: 't',
+    win: -1,
+    pay: 0,
+    sh: '0123456789abcdef',
+    ss: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+  };
+
   runWidgetCheck('widgets-src/selftest-flip.html', sampleFlipPick);
   const flipBuilt = runWidgetCheck('-', sampleFlipPick, FLIP_HTML);
   assert.equal(flipBuilt.stats.compressed_bytes > 0 && flipBuilt.stats.compressed_bytes <= 3800, true);
+  assert.equal(flipBuilt.warnings.length, 0);
+  runWidgetCheck('-', sampleFlipReady, FLIP_HTML);
   runWidgetCheck('-', sampleFlipSettled, FLIP_HTML);
 
   assert.match(FLIP_HTML, /id="faceH"/);
   assert.match(FLIP_HTML, /id="faceT"/);
   assert.match(FLIP_HTML, /prefers-reduced-motion/);
+  assert.match(FLIP_HTML, /Tap the coin to flip!/);
+  assert.match(FLIP_HTML, /notificationOccurred/);
+  assert.match(FLIP_HTML, /selectionChanged/);
 });
+

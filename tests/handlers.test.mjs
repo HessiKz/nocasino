@@ -255,6 +255,42 @@ test('end-to-end /admin selftest group flow, callback_query routing (h:*, r:*, g
   }
   assert.equal((await getUser(1)).balance, bal1Before);
   assert.equal((await getUser(2)).balance, bal2Before);
+
+  // Tapping Retry button r:r:<roomId> routes through callback_query -> dispatchAction -> retryRoom
+  apiCalls.length = 0;
+  await callbackHandler(
+    {
+      id: 'cq-retry-group',
+      from: { id: 1, first_name: 'Host' },
+      message: { message_id: 105, chat: { id: 1, type: 'private' } },
+      data: `r:r:${roomId}`,
+    },
+    { update: { update_id: 250 } },
+  );
+  const retryToast = apiCalls.find(
+    (c) => c.method === 'answerCallbackQuery' && c.params.callback_query_id === 'cq-retry-group',
+  );
+  assert.ok(retryToast);
+  assert.equal(retryToast.params.text, 'New lobby created!');
+  assert.equal((await db.select().from(rooms).all()).length, 2);
+
+  // Repeating r:r while new lobby is open rejects cleanly with toast
+  apiCalls.length = 0;
+  await callbackHandler(
+    {
+      id: 'cq-retry-open',
+      from: { id: 1, first_name: 'Host' },
+      message: { message_id: 105, chat: { id: 1, type: 'private' } },
+      data: `r:r:${roomId}`,
+    },
+    { update: { update_id: 251 } },
+  );
+  const retryRejectToast = apiCalls.find(
+    (c) => c.method === 'answerCallbackQuery' && c.params.callback_query_id === 'cq-retry-open',
+  );
+  assert.ok(retryRejectToast);
+  assert.equal(retryRejectToast.params.show_alert, true);
+  assert.match(retryRejectToast.params.text, /open room/i);
 });
 
 test('banned user and stale callback replay are rejected with zero credit mutation (Review Focus #5)', async () => {

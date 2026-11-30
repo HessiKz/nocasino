@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from 'sdk';
 import { eq } from 'sdk/db';
-import { ledgerEntries, rooms } from 'schema';
+import { ledgerEntries, rooms, users } from 'schema';
 import { ensureUser, getUser } from 'lib/wallet';
 import { registerGame, clearRegistryForTest } from 'lib/games/registry';
 import { selftestFlipPlugin } from 'lib/games/selftest-flip';
@@ -16,6 +16,7 @@ import {
   handleRoomTimeout,
   cancelExpiredLobby,
   verifyRoom,
+  retryRoom,
 } from 'lib/rooms';
 import { resetTestEnv, apiCalls, setApiMock, BotApiError } from './helpers/sdk-mock.mjs';
 
@@ -729,3 +730,123 @@ test('syncPlayerWidgets edits fallback DM cards in-place on MESSAGE_ID_INVALID a
   assert.ok(p2Edit);
   assert.ok(grpEdit);
 });
+
+test('settled widget & fallback DM cards include Retry button and retryRoom starts a fresh room while guarding failures', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+  registerGame(selftestFlipPlugin);
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  let mid = 1000;
+  setApiMock('sendWidget', async () => ({ message_id: ++mid }));
+  setApiMock('sendRichMessage', async () => ({ message_id: ++mid }));
+  setApiMock('editMessageWidgetData', async () => ({ ok: true }));
+  setApiMock('editMessageReplyMarkup', async () => ({ ok: true }));
+  setApiMock('editMessageText', async () => ({ ok: true }));
+
+  await ensureUser({ tgId: 801, firstName: 'RetrySolo', startedDm: true });
+  await ensureUser({ tgId: 802, firstName: 'RetryGuest', startedDm: true });
+
+  const solo = await createSoloRoom({ gameId: '_selftest_flip', tgId: 801, bet: 10, allowHidden: true });
+  assert.equal(solo.ok, true);
+
+  // Active room cannot be retried
+  const activeRetry = await retryRoom({ roomId: solo.room.roomId, tgId: 801 });
+  assert.equal(activeRetry.ok, false);
+  assert.equal(activeRetry.reason, 'room_not_settled');
+
+  apiCalls.length = 0;
+  const settledSolo = await handleRoomAction({ roomId: solo.room.roomId, tgId: 801, action: 'h' });
+  assert.equal(settledSolo.ok, true);
+  assert.equal(settledSolo.finished, true);
+
+  const markupEdit = apiCalls.find(
+    (c) => c.method === 'editMessageReplyMarkup' && c.params.chat_id === 801,
+  );
+  assert.ok(markupEdit, 'Expected editMessageReplyMarkup on settled solo widget');
+  const retryBtn = markupEdit.params.reply_markup.inline_keyboard.flat()[0];
+  assert.equal(retryBtn.text, '🔄 Retry (10)');
+  assert.equal(retryBtn.callback_data, `r:r:${solo.room.roomId}`);
+  assert.equal(retryBtn.style, 'primary');
+
+  // Non-participant cannot retry
+  const outsider = await retryRoom({ roomId: solo.room.roomId, tgId: 802 });
+  assert.equal(outsider.ok, false);
+  assert.equal(outsider.reason, 'not_in_room');
+
+  // Insufficient funds leaves old Retry button untouched
+  await db.update(users).set({ balance: 5 }).where(eq(users.tgId, 801)).run();
+  apiCalls.length = 0;
+  const brokeRetry = await retryRoom({ roomId: solo.room.roomId, tgId: 801 });
+  assert.equal(brokeRetry.ok, false);
+  assert.equal(brokeRetry.reason, 'insufficient_funds');
+  assert.equal(apiCalls.filter((c) => c.method === 'editMessageReplyMarkup').length, 0);
+
+  // Restore balance -> retryRoom succeeds, debits bet, creates new room, strips old Retry button
+  await db.update(users).set({ balance: 500 }).where(eq(users.tgId, 801)).run();
+  apiCalls.length = 0;
+  const retriedSolo = await retryRoom({ roomId: solo.room.roomId, tgId: 801 });
+  assert.equal(retriedSolo.ok, true);
+  assert.notEqual(retriedSolo.room.roomId, solo.room.roomId);
+  assert.equal(retriedSolo.room.status, 'active');
+  assert.equal(retriedSolo.room.bet, 10);
+  assert.equal((await getUser(801)).balance, 490);
+  const strippedOld = apiCalls.find(
+    (c) =>
+      c.method === 'editMessageReplyMarkup' &&
+      c.params.chat_id === 801 &&
+      c.params.reply_markup.inline_keyboard.length === 0,
+  );
+  assert.ok(strippedOld, 'Expected old Retry button to be stripped after retry succeeds');
+
+  // Already in an open room -> rejected
+  const openReject = await retryRoom({ roomId: solo.room.roomId, tgId: 801 });
+  assert.equal(openReject.ok, false);
+  assert.equal(openReject.reason, 'already_in_room');
+
+  // Banned -> rejected
+  await db.update(users).set({ isBanned: true }).where(eq(users.tgId, 801)).run();
+  const bannedReject = await retryRoom({ roomId: solo.room.roomId, tgId: 801 });
+  assert.equal(bannedReject.ok, false);
+  assert.equal(bannedReject.reason, 'banned');
+  await db.update(users).set({ isBanned: false }).where(eq(users.tgId, 801)).run();
+
+  // Settle retriedSolo, then test group room retry + fallback editCard Retry markup
+  await handleRoomAction({ roomId: retriedSolo.room.roomId, tgId: 801, action: 'h' });
+
+  setApiMock('sendWidget', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'sendWidget');
+  });
+  setApiMock('editMessageWidgetData', async () => {
+    throw new BotApiError({ error_code: 400, description: 'Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED' }, 'editMessageWidgetData');
+  });
+
+  const grp = await createGroupLobby({
+    gameId: '_selftest_flip',
+    hostTgId: 801,
+    chatId: -100801,
+    threadId: 77,
+    bet: 25,
+    allowHidden: true,
+  });
+  assert.equal(grp.ok, true);
+  assert.equal((await joinLobby({ roomId: grp.room.roomId, tgId: 802 })).ok, true);
+  assert.equal((await startRoom({ roomId: grp.room.roomId, actorTgId: 801 })).ok, true);
+  apiCalls.length = 0;
+  assert.equal((await handleRoomAction({ roomId: grp.room.roomId, tgId: 801, action: 'h' })).ok, true);
+
+  const fallbackEdit = apiCalls.filter((c) => c.method === 'editMessageText' && c.params.chat_id === 801).at(-1);
+  assert.ok(fallbackEdit);
+  assert.equal(fallbackEdit.params.reply_markup.inline_keyboard[0][0].callback_data, `r:r:${grp.room.roomId}`);
+  assert.equal(fallbackEdit.params.reply_markup.inline_keyboard[0][0].text, '🔄 Retry (25)');
+  assert.equal(fallbackEdit.params.reply_markup.inline_keyboard[0][0].style, 'primary');
+
+  const retriedGroup = await retryRoom({ roomId: grp.room.roomId, tgId: 802 });
+  assert.equal(retriedGroup.ok, true);
+  assert.notEqual(retriedGroup.room.roomId, grp.room.roomId);
+  assert.equal(retriedGroup.room.mode, 'group');
+  assert.equal(retriedGroup.room.status, 'lobby');
+  assert.equal(retriedGroup.room.lobbyChatId, -100801);
+  assert.equal(retriedGroup.room.lobbyThreadId, 77);
+  assert.equal(retriedGroup.room.bet, 25);
+});
+
