@@ -13,6 +13,7 @@ This repository contains the complete design specification, TDD implementation p
    - Telegram Bot UI design, screens, keyboards, widget design system & Bot API 10.5 lookup: `skills/telegram-bot-ui/SKILL.md` + `references/floor.md` + `references/widget-design-system.md`
    - Superpowers workflow: `skills/superpowers/skills/`
 4. **Adding New Games (`GamePlugin` & Widget Guide):** [`docs/ADDING_GAMES.md`](docs/ADDING_GAMES.md)
+5. **Interactive Widget Simulator:** [`docs/widget-simulator.html`](docs/widget-simulator.html)
 
 ## Required Execution Workflow
 
@@ -32,6 +33,11 @@ Follow `test-driven-development` (red -> green -> commit per task) and `verifica
 6. **Fun-only sticker isolation:** Future `🎲`/`🎰` sticker plugins (`kind: 'sticker'`) must always enforce `cashoutEligible: false`.
 7. **Secrets safety:** Never commit `.tgcloud/` credentials or bot tokens.
 8. **Mandatory UI screenshots:** On every UI change or feature added (HTML widgets, game views, cards, or interactive previews), render fresh PNG screenshots of the working UI across key states (e.g. via `python3 -B skills/telegram-widget/scripts/widget.py render` in light & dark themes, or headless browser for web UIs), visually verify them, and embed the screenshots directly in your response to the user.
+9. **Keep the interactive simulator in sync:** After any game or widget change (`widgets-src/*.html`, `lib/games/*.js`, `lib/home.js`, or `handlers/message.js` `/play` layout):
+   - Run `npm run build:widgets` and copy the exact compiled `HTML` and `ZLIB_BYTES` from `lib/widgets/<name>.js` into `docs/widget-simulator.html` (`*_HTML` constants & header subtitle).
+   - Sync Home `GAMES` pills and 2-per-row `homeButtons` layout to match `lib/home.js` / `lib/actions.js`.
+   - Add or update game tabs, toolbars, rules, `chatDataChanged` transitions, Retry buttons, and fairness/sticker-isolation proof panels in `docs/widget-simulator.html`.
+   - Verify `docs/widget-simulator.html` in headless Chromium (`0` console/page errors, `full_page=True` screenshots).
 
 ## Verification Gate
 

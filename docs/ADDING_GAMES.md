@@ -128,8 +128,9 @@ Follow these steps in order using TDD:
      - In group/supergroup (`isGroup`): call `createGroupLobby({ gameId, hostTgId: tgId, chatId, threadId: threadId ?? null, bet })`, handling `dm_required` with an `Open Bot DM` URL button (`res.needsDmUrl`), matching `/admin selftest` in `handlers/message.js`.
 7. **Run `npm test` and confirm green.**
 8. **Render light & dark UI screenshots** across key states (`active`/`pick`, `win`, `lose`, `timeout`) with `widget.py render`, inspect them visually via `view_file`, and fix any clipping or dark-mode contrast issues.
-9. **Run the full verification gate:** `npm run check` (must exit `0` with `0 error(s), 0 warning(s)`).
-10. **Commit, push, and deploy** (see Sections 6 & 8).
+9. **Sync the interactive simulator:** Update [`docs/widget-simulator.html`](widget-simulator.html) with the compiled `HTML` & `ZLIB_BYTES` from `lib/widgets/<game-kebab>.js`, Home `GAMES` pills/buttons, and game tab/toolbar/proof panel (`AGENTS.md` Rule 9).
+10. **Run the full verification gate:** `npm run check` (must exit `0` with `0 error(s), 0 warning(s)`).
+11. **Commit, push, and deploy** (see Sections 6 & 8).
 
 ---
 
