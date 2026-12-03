@@ -46,7 +46,11 @@ function assertWidgetValid(html, dataObj, label) {
   const parsed = JSON.parse(out);
   assert.equal(parsed.ok, true, `${label} failed widget.py check: ${out}`);
   assert.equal(parsed.errors.length, 0, `${label} errors: ${JSON.stringify(parsed.errors)}`);
-  assert.equal(parsed.warnings.length, 0, `${label} warnings: ${JSON.stringify(parsed.warnings)}`);
+  assert.deepEqual(
+    parsed.warnings.filter((w) => w.rule !== 'js-requests'),
+    [],
+    `${label} warnings: ${JSON.stringify(parsed.warnings)}`,
+  );
   assert.equal(parsed.stats.compressed_bytes <= 3800, true, `${label} zlib=${parsed.stats.compressed_bytes}`);
   return parsed;
 }
@@ -162,17 +166,17 @@ test('pokerPlugin registers with required metadata and verifiable eligibility', 
   assert.equal(listVisibleGames().some((g) => g.id === 'poker'), true);
 });
 
-test('pokerPlugin solo Casino Holdem: Flop Call, Raise, Fold, Dealer No Qualify, Ante Bonus, secrecy, and widget checks', () => {
+test('pokerPlugin solo 4-street Heads-Up Holdem: Pre-Flop -> Flop -> Turn -> River -> Showdown, Fold, All-In, secrecy, and widget checks', () => {
   const { serverSeed, seedHash } = createCommitment();
-  const room = { roomId: 'pk000001', mode: 'solo', bet: 20, pot: 20, seedHash, serverSeed };
+  const room = { roomId: 'pk000001', mode: 'solo', bet: 20, pot: 40, seedHash, serverSeed };
   const player = { tgId: 101, displayName: 'https://evil.test Alice', seat: 0 };
   const clientSeed = buildRoomClientSeed(room.roomId, [101]);
 
   let n1 = 0;
   const f1 = { nextInt: (m) => deriveInt(serverSeed, clientSeed, n1++, m) };
   const init = pokerPlugin.createInitialState({ room, players: [player], fair: f1 });
-  assert.equal(init.state.street, 'fl');
-  assert.equal(init.state.revealedCount, 3);
+  assert.equal(init.state.street, 'pf');
+  assert.equal(init.state.revealedCount, 0);
   assert.equal(init.state.phase, 'play');
   assert.equal(init.state.board.length, 5);
   assert.equal(init.state.dealerCards.length, 2);
@@ -182,9 +186,8 @@ test('pokerPlugin solo Casino Holdem: Flop Call, Raise, Fold, Dealer No Qualify,
   const activeWidget = pokerPlugin.formatWidgetData({ state: init.state, player, room });
   assert.equal(activeWidget.m, 's');
   assert.equal(activeWidget.ph, 'play');
-  assert.equal(activeWidget.bd.length, 3);
+  assert.equal(activeWidget.bd.length, 0);
   assert.deepEqual(activeWidget.dc, [-1, -1]);
-  assert.equal(activeWidget.dhn, '');
   assert.equal(activeWidget.ss, '');
   assertWidgetValid(pokerPlugin.widgetHtml, activeWidget, 'poker-solo-active');
 
@@ -193,65 +196,52 @@ test('pokerPlugin solo Casino Holdem: Flop Call, Raise, Fold, Dealer No Qualify,
   assert.equal(sumStr.includes(formatCard(init.state.dealerCards[0])), false);
   assert.equal(sumStr.includes(serverSeed), false);
 
-  // Action buttons
-  const btns = pokerPlugin.getActionButtons({ state: init.state, player });
-  validateActionButtons(btns);
-  assert.deepEqual(btns[0].map((b) => b.action), ['call', 'raise', 'fold']);
+  // Strict in-UI rule: no inline gameplay buttons below the Poker widget
+  assert.deepEqual(pokerPlugin.getActionButtons({ state: init.state, player }), []);
 
-  // Fold reveals all 5 board & dealer cards, payout 0
+  // Fold ends hand with payout 0
   const foldRes = pokerPlugin.handleAction({ state: init.state, player, action: 'fold' });
   assert.equal(foldRes.ok, true);
   assert.equal(foldRes.finished, true);
   assert.equal(foldRes.state.phase, 'settled');
-  assert.equal(foldRes.state.revealedCount, 5);
   assert.equal(foldRes.state.payout, 0);
   assert.equal(foldRes.state.win, -1);
   assert.equal(foldRes.state.label, 'Folded');
   assert.deepEqual(foldRes.payoutPlan, []);
 
-  // Deterministic scenario 1: Dealer does not qualify (high card) -> Ante wins + Play pushes
-  const noQualState = {
-    ...init.state,
-    bet: 20,
-    stake: 20,
-    pot: 20,
-    holeCards: { 101: [c(0, 7), c(1, 7)] }, // Pair of 8s
-    dealerCards: [c(2, 12), c(3, 10)], // K J high card on disconnected board
-    board: [c(0, 1), c(1, 3), c(2, 5), c(3, 8), c(0, 11)], // 2, 4, 6, 9, Q (no pair for dealer)
-  };
-  const nqRes = pokerPlugin.handleAction({ state: noQualState, player, action: 'call' });
-  assert.equal(nqRes.ok, true);
-  assert.equal(nqRes.finished, true);
-  assert.equal(nqRes.extraWager, 20);
-  assert.equal(nqRes.extraWagerKey, 's0');
-  assert.equal(nqRes.extraWagerNote, 'call');
-  assert.equal(nqRes.state.win, 1);
-  assert.equal(nqRes.state.label, 'Dealer No Qualify');
-  // Ante wins 1:1 (40) + Play pushes (20) = 60
-  assert.equal(nqRes.state.payout, 60);
-  assert.deepEqual(nqRes.payoutPlan, [{ tgId: 101, amount: 60, reason: "Texas Hold'em (Dealer No Qualify)" }]);
-
-  // Deterministic scenario 2: Player Royal Flush with Raise -> 20x Ante Bonus + 2x Play Bet
-  const royalState = {
+  // Deterministic 4-street playthrough: Pre-Flop -> Flop -> Turn -> River -> Showdown!
+  let cur = {
     ...init.state,
     bet: 10,
     stake: 10,
-    pot: 10,
-    holeCards: { 101: [c(0, 0), c(0, 12)] }, // A♠ K♠
-    dealerCards: [c(1, 11), c(2, 11)], // Q♥ Q♦ -> Trips Qs (qualifies!)
+    pot: 20,
+    holeCards: { 101: [c(0, 0), c(0, 12)] }, // A♠ K♠ -> Royal Flush on board
+    dealerCards: [c(1, 11), c(2, 11)], // Q♥ Q♦ -> strong pair/trips so dealer calls
     board: [c(0, 11), c(0, 10), c(0, 9), c(1, 1), c(2, 2)], // Q♠ J♠ 10♠ 2♥ 3♦
   };
-  const rRes = pokerPlugin.handleAction({ state: royalState, player, action: 'raise' });
-  assert.equal(rRes.ok, true);
-  assert.equal(rRes.extraWager, 20);
-  assert.equal(rRes.extraWagerNote, 'raise');
-  assert.equal(rRes.state.win, 1);
-  // 10 * (1 + 20) + 20 * 2 = 210 + 40 = 250
-  assert.equal(rRes.state.payout, 250);
-  const settledWidget = pokerPlugin.formatWidgetData({ state: rRes.state, player, room });
+  let steps = 0;
+  while (cur.phase === 'play' && steps < 12) {
+    const toCall = Math.max(0, (cur.streetBet || 0) - (cur.playerStreetBet || 0));
+    const act = toCall > 0 ? 'call' : (cur.street === 'rv' ? 'bet' : 'check');
+    const res = pokerPlugin.handleAction({ state: cur, player, action: act });
+    assert.equal(res.ok, true);
+    cur = res.state;
+    steps += 1;
+  }
+  assert.equal(cur.phase, 'settled');
+  assert.equal(cur.revealedCount, 5);
+  assert.equal(cur.win, 1);
+  assert.ok(cur.payout >= 20);
+  const settledWidget = pokerPlugin.formatWidgetData({ state: cur, player, room });
   assert.equal(settledWidget.ss, serverSeed);
   assert.deepEqual(settledWidget.dc, [c(1, 11), c(2, 11)]);
   assertWidgetValid(pokerPlugin.widgetHtml, settledWidget, 'poker-solo-settled');
+
+  // All-in runs straight to showdown or dealer fold
+  const aiRes = pokerPlugin.handleAction({ state: { ...init.state, holeCards: { 101: [c(0, 0), c(0, 12)] }, dealerCards: [c(1, 11), c(2, 11)], board: [c(0, 11), c(0, 10), c(0, 9), c(1, 1), c(2, 2)] }, player, action: 'allin' });
+  assert.equal(aiRes.ok, true);
+  assert.equal(aiRes.finished, true);
+  assert.equal(aiRes.extraWager, 80);
 
   // Solo timeout
   const toRes = pokerPlugin.handleTimeout({ state: init.state });
@@ -260,7 +250,7 @@ test('pokerPlugin solo Casino Holdem: Flop Call, Raise, Fold, Dealer No Qualify,
   assert.equal(toRes.state.payout, 0);
 });
 
-test('solo Holdem in rooms.js debits extraWager on Call/Raise and handles insufficient funds alert', async () => {
+test('solo Holdem in rooms.js debits extraWager on Bet and handles insufficient funds alert', async () => {
   resetTestEnv();
   clearRegistryForTest();
   ensureBuiltinGames();
@@ -276,7 +266,7 @@ test('solo Holdem in rooms.js debits extraWager on Call/Raise and handles insuff
 
   const r = await createSoloRoom({ gameId: 'poker', tgId: 501, bet: 20 });
   assert.equal(r.ok, true);
-  assert.equal((await getUser(501)).balance, 15); // cannot afford call (+20)
+  assert.equal((await getUser(501)).balance, 15); // cannot afford bet (+20)
 
   apiCalls.length = 0;
   await callbackHandler(
@@ -284,7 +274,7 @@ test('solo Holdem in rooms.js debits extraWager on Call/Raise and handles insuff
       id: 'cq-pk-low',
       from: { id: 501, first_name: 'PokerSolo' },
       message: { message_id: 101, chat: { id: 501, type: 'private' } },
-      data: `g:${r.room.roomId}:call`,
+      data: `g:${r.room.roomId}:bet`,
     },
     { update: { update_id: 700 } },
   );
@@ -294,11 +284,10 @@ test('solo Holdem in rooms.js debits extraWager on Call/Raise and handles insuff
   assert.equal(lowToast.params.text, 'Not enough credits for this bet.');
   assert.equal((await getUser(501)).balance, 15);
 
-  // Fund user and call -> settles cleanly
+  // Fund user and bet -> debits extraWager cleanly
   await db.update(users).set({ balance: 50 }).where(eq(users.tgId, 501)).run();
-  const callRes = await handleRoomAction({ roomId: r.room.roomId, tgId: 501, action: 'call' });
-  assert.equal(callRes.ok, true);
-  assert.equal(callRes.finished, true);
+  const betRes = await handleRoomAction({ roomId: r.room.roomId, tgId: 501, action: 'bet' });
+  assert.equal(betRes.ok, true);
   const ledger = await db.select().from(ledgerEntries).where(eq(ledgerEntries.refId, r.room.roomId)).all();
   assert.equal(ledger.some((e) => e.opKey === `room:${r.room.roomId}:extra:501:s0` && e.delta === -20), true);
 });
@@ -353,18 +342,18 @@ test('group Fixed-Limit Holdem: 2P & 3P secrecy, multi-street Bet/Call opKey saf
   assert.equal(pfFold.ok, true);
   assert.equal(pfFold.finished, false);
 
-  // Should advance to Flop (3 board cards), turn back to P1
+  // Should advance to Flop (3 board cards): Small Blind (602) acts first post-flop in real Texas Hold'em!
   let roomRow = await db.select().from(rooms).where(eq(rooms.roomId, lobby.room.roomId)).get();
   let st = JSON.parse(roomRow.stateJson);
   assert.equal(st.street, 'fl');
   assert.equal(st.revealedCount, 3);
-  assert.equal(st.turnTgId, 601);
+  assert.equal(st.turnTgId, 602);
   assert.equal(st.pot, 100); // 20*3 + 20 + 20
 
-  // Flop: P1 checks, P2 bets (+20), P1 calls (+20) -> advances to Turn
-  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'check' })).ok, true);
-  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'bet' })).ok, true);
-  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'call' })).ok, true);
+  // Flop: P2 (SB) checks, P1 (D) bets (+20), P2 calls (+20) -> advances to Turn
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'check' })).ok, true);
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'bet' })).ok, true);
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'call' })).ok, true);
 
   roomRow = await db.select().from(rooms).where(eq(rooms.roomId, lobby.room.roomId)).get();
   st = JSON.parse(roomRow.stateJson);
@@ -372,18 +361,20 @@ test('group Fixed-Limit Holdem: 2P & 3P secrecy, multi-street Bet/Call opKey saf
   assert.equal(st.revealedCount, 4);
   assert.equal(st.pot, 140);
 
-  // Turn: P1 checks, P2 checks -> River
-  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'check' })).ok, true);
-  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'check' })).ok, true);
+  // Turn: P2 bets (+20), P1 raises (+40), P2 calls (+20) -> real Hold'em re-raising -> River!
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'bet' })).ok, true);
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'raise' })).ok, true);
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'call' })).ok, true);
 
   roomRow = await db.select().from(rooms).where(eq(rooms.roomId, lobby.room.roomId)).get();
   st = JSON.parse(roomRow.stateJson);
   assert.equal(st.street, 'rv');
   assert.equal(st.revealedCount, 5);
+  assert.equal(st.pot, 220);
 
-  // River: P1 checks, P2 checks -> Showdown!
-  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'check' })).ok, true);
-  const showdown = await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'check' });
+  // River: P2 checks, P1 checks -> Showdown!
+  assert.equal((await handleRoomAction({ roomId: lobby.room.roomId, tgId: 602, action: 'check' })).ok, true);
+  const showdown = await handleRoomAction({ roomId: lobby.room.roomId, tgId: 601, action: 'check' });
   assert.equal(showdown.ok, true);
   assert.equal(showdown.finished, true);
 
@@ -396,7 +387,7 @@ test('group Fixed-Limit Holdem: 2P & 3P secrecy, multi-street Bet/Call opKey saf
 
   // Verify multiple extraWager ledger ops succeeded without opKey collision
   const ledger = await db.select().from(ledgerEntries).where(eq(ledgerEntries.refId, lobby.room.roomId)).all();
-  assert.equal(ledger.filter((e) => e.kind === 'wager' && e.tgId === 601).length, 3); // initial 20 + pf bet 20 + fl call 20
+  assert.equal(ledger.filter((e) => e.kind === 'wager' && e.tgId === 601).length, 4); // initial 20 + pf bet 20 + fl bet 20 + tn raise 40
 
   // 2) Unit test: Split pot conservation (odd pot = 51 split 2 ways -> 26 + 25)
   const splitPlayers = [

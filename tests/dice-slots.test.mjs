@@ -382,12 +382,13 @@ test('/play, /play dice 10, /play slots 10, /dice, /slots, Home quick-play row, 
 
   await ensureUser({ tgId: 801, firstName: 'Player', startedDm: true });
 
-  // Home quick-play row on Home tab
+  // Home widget renders all games as in-UI clickable buttons in chatData.g (no game under-buttons)
   ensureBuiltinGames();
   const homePayload = await buildHomePayload(801, { tab: 'h' });
   const homeBtns = homePayload.replyMarkup.inline_keyboard.flat();
-  assert.equal(homeBtns.some((b) => b.callback_data === 'p:dice:10' && b.style === 'primary'), true);
-  assert.equal(homeBtns.some((b) => b.callback_data === 'p:slots:10' && b.style === 'primary'), true);
+  assert.equal(homeBtns.some((b) => b.callback_data?.startsWith('p:')), false);
+  assert.equal(homePayload.chatData.g.some((g) => Array.isArray(g) && g[0] === 'dice' && g[2] === 10), true);
+  assert.equal(homePayload.chatData.g.some((g) => Array.isArray(g) && g[0] === 'slots' && g[2] === 10), true);
 
   // /play with no args in DM lists games + quick-play buttons
   apiCalls.length = 0;

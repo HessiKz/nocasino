@@ -850,3 +850,116 @@ test('settled widget & fallback DM cards include Retry button and retryRoom star
   assert.equal(retriedGroup.room.bet, 25);
 });
 
+test('lib/rooms passes nowMs (and players/room in handleTimeout) to all plugin lifecycle calls', async () => {
+  resetTestEnv();
+  clearRegistryForTest();
+
+  const seen = {
+    init: [],
+    action: [],
+    timeout: [],
+  };
+
+  registerGame({
+    id: '_mock_lifecycle',
+    name: 'Mock Lifecycle',
+    emoji: '⏱️',
+    kind: 'sticker',
+    cashoutEligible: false,
+    hidden: true,
+    minPlayers: 1,
+    maxPlayers: 2,
+    minBet: 10,
+    maxBet: 100,
+    turnTimeoutSec: 30,
+    widgetHtml: null,
+    createInitialState: (args) => {
+      seen.init.push(args);
+      return { state: { turnTgId: args.players[0].tgId, step: 0 } };
+    },
+    getActionButtons: () => [[{ text: 'Roll', action: 'roll', style: 'primary' }]],
+    handleAction: (args) => {
+      seen.action.push(args);
+      if (args.diceValue == null) {
+        return { ok: true, state: { ...args.state, step: 1 }, requestDice: '🎲' };
+      }
+      return {
+        ok: true,
+        state: { ...args.state, step: 2, diceValue: args.diceValue },
+        finished: true,
+        payoutPlan: [],
+      };
+    },
+    handleTimeout: (args) => {
+      seen.timeout.push(args);
+      return { state: { ...args.state, timedOut: true }, finished: true, payoutPlan: [] };
+    },
+    formatWidgetData: () => ({}),
+    formatGroupSummary: () => ({ title: 'Lifecycle', lines: ['ok'] }),
+  });
+
+  setApiMock('getMe', async () => ({ id: 1, username: 'nocasino_bot' }));
+  setApiMock('sendRichMessage', async () => ({ message_id: 400 }));
+  setApiMock('editMessageText', async () => ({ ok: true }));
+  setApiMock('sendDice', async () => ({ message_id: 401, dice: { emoji: '🎲', value: 4 } }));
+
+  await ensureUser({ tgId: 901, firstName: 'Life1', startedDm: true });
+  await ensureUser({ tgId: 902, firstName: 'Life2', startedDm: true });
+
+  const tInitSolo = 1_700_010_000_000;
+  const solo = await createSoloRoom({
+    gameId: '_mock_lifecycle',
+    tgId: 901,
+    bet: 10,
+    allowHidden: true,
+    nowMs: tInitSolo,
+  });
+  assert.equal(solo.ok, true);
+  assert.equal(seen.init.length, 1);
+  assert.equal(seen.init[0].nowMs, tInitSolo);
+
+  const tActSolo = 1_700_010_005_000;
+  const actSolo = await handleRoomAction({
+    roomId: solo.room.roomId,
+    tgId: 901,
+    action: 'roll',
+    nowMs: tActSolo,
+  });
+  assert.equal(actSolo.ok, true);
+  assert.equal(seen.action.length, 2);
+  assert.equal(seen.action[0].nowMs, tActSolo);
+  assert.equal(seen.action[1].nowMs, tActSolo);
+  assert.equal(seen.action[1].diceValue, 4);
+
+  const tStart = 1_700_010_010_000;
+  const grp = await createGroupLobby({
+    gameId: '_mock_lifecycle',
+    hostTgId: 901,
+    chatId: -100901,
+    bet: 10,
+    allowHidden: true,
+    nowMs: tStart - 2000,
+  });
+  assert.equal(grp.ok, true);
+  assert.equal((await joinLobby({ roomId: grp.room.roomId, tgId: 902, nowMs: tStart - 1000 })).ok, true);
+  assert.equal((await startRoom({ roomId: grp.room.roomId, actorTgId: 901, nowMs: tStart })).ok, true);
+  assert.equal(seen.init.length, 2);
+  assert.equal(seen.init[1].nowMs, tStart);
+
+  const tTimeout = tStart + 35_000;
+  const toRes = await handleRoomTimeout({
+    roomId: grp.room.roomId,
+    actorTgId: 902,
+    nowMs: tTimeout,
+  });
+  assert.equal(toRes.ok, true);
+  assert.equal(seen.timeout.length, 1);
+  assert.equal(seen.timeout[0].nowMs, tTimeout);
+  assert.equal(Array.isArray(seen.timeout[0].players), true);
+  assert.equal(seen.timeout[0].players.length, 2);
+  assert.equal(seen.timeout[0].room.roomId, grp.room.roomId);
+  assert.equal(seen.timeout[0].timedOutTgId, 901);
+  assert.equal(typeof seen.timeout[0].fair?.nextInt, 'function');
+});
+
+

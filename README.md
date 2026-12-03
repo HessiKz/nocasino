@@ -1,26 +1,48 @@
 # nocasino
 
-A Telegram social-casino superapp platform built for **Telegram Serverless** (`cloud.telegram.org`) using **Bot API 10.4 HTML Widgets** (`sendWidget`) and designed to host plug-in games (both provably fair HTML widget games and fun-only native `🎲`/`🎰` sticker games).
+A Telegram social-casino superapp hosted on **Telegram Serverless** (`cloud.telegram.org`) using **Bot API 10.4+ interactive HTML Widgets** (`sendWidget`, `editMessageWidgetData`, `widget_query`) with provably fair SHA-256 commit-reveal games, multiplayer group lobbies, and an append-only double-entry SQLite ledger.
 
-> **Current status:** Architecture, design specification, TDD implementation plan, and vendored reference skills are ready for implementation. **No production bot code has been written yet**—start from [`AGENTS.md`](AGENTS.md).
+## Live Games (12 Visible + 1 Hidden Self-Test)
 
-## Repository Layout
+| Game | ID | Kind | Players | Gameplay Highlights |
+|---|---|---|---|---|
+| **Classic European Roulette** | `roulette` | `widget` (verifiable) | 1–6 | 37-pocket numbered SVG European wheel + clickable green felt table (`0`, `1–36`, dozens, outside bets), chip rack (`5/10/25/50`), `+25/+50` chip buy-ins, in-UI `Clear` & `SPIN`. |
+| **Texas Hold'em Poker** | `poker` | `widget` (verifiable) | 1–6 | Full 4-street Hold'em (`Pre-Flop → Flop → Turn → River → Showdown`), `D`/`SB`/`BB` positions, in-UI `Fold`/`Check`/`Call`/`Bet`/`Raise`/`2×`/`All-In`, solo Heads-Up vs AI & 2–6P Group tables. |
+| **Plinko** | `plinko` | `widget` (verifiable) | 1 | Animated pegboard drop with in-UI Low / Med / High risk lanes (`5.5×` / `12×` / `29×`). |
+| **Crash** | `crash` | `widget` (verifiable) | 1–6 | All 3 modes: Auto-Cashout Target (1–6P), Push-Your-Luck Rungs, and Live-Clock Cashout (`100×` cap). |
+| **Mines** | `mines` | `widget` (verifiable) | 1 | 5×5 clickable grid inside the widget (`1`/`3`/`5`/`10` mines setup), in-UI Cash Out. |
+| **Chicken Road** | `chicken` | `widget` (verifiable) | 1 | 8-lane animated highway (`Easy`/`Medium`/`Hard`/`Daredevil`), in-UI Hop & Cash Out. |
+| **Treasure Hunt** | `treasure` | `widget` (verifiable) | 1 | 5-chamber sunken temple (`Scout`/`Explorer`/`Pirate King`), clickable chests & in-UI Take Loot. |
+| **Crack the Safe** | `safe` | `widget` (verifiable) | 1 | 4-ring animated bank vault (`Bronze`/`Steel`/`Titanium`), clickable dial pins & in-UI Grab Loot. |
+| **Higher or Lower** | `hilo` | `widget` (verifiable) | 1 | Dynamic-odds card streak (`HI`/`LO`/`SAME`/`Skip`/`Cash Out` inside the widget). |
+| **Blackjack** | `blackjack` | `widget` (verifiable) | 1 | Classic 21 (`Hit`/`Stand`/`Double`), dealer hits soft 17, 3:2 natural blackjack. |
+| **Dice Roll** | `dice` | `sticker` (fun-only) | 1–6 | Native Telegram `🎲` animated dice sticker duel / solo roll (`fun_only` ledger isolation). |
+| **Slots** | `slots` | `sticker` (fun-only) | 1 | Native Telegram `🎰` animated slot sticker (`fun_only` ledger isolation). |
+| **Self-Test Flip** | `_selftest_flip` | `widget` (hidden) | 1–2 | Admin-only (`/admin selftest`) platform end-to-end verification game. |
 
-- [`AGENTS.md`](AGENTS.md) — Entry point & non-negotiable platform rules for coding agents.
-- [`docs/superpowers/specs/2026-11-30-nocasino-platform-design.md`](docs/superpowers/specs/2026-11-30-nocasino-platform-design.md) — Complete v1 platform foundation specification (Builder-Check verified).
-- [`docs/superpowers/plans/2026-11-30-nocasino-platform.md`](docs/superpowers/plans/2026-11-30-nocasino-platform.md) — 10-task TDD implementation plan ready for execution.
-- [`skills/`](skills/README.md) — Vendored MIT-licensed reference skills & automated validators:
-  - [`skills/telegram-serverless/`](skills/telegram-serverless/SKILL.md) — Telegram Serverless runtime, SQLite SDK, deployment rules, and `lint-project.mjs` ([upstream](https://github.com/yousifraad01/Telegram-Serverless-Skill)).
-  - [`skills/telegram-widget/`](skills/telegram-widget/SKILL.md) — Bot API 10.4 HTML Widget sandbox constraints and `widget.py` checker ([upstream](https://github.com/HappySean2845/telegram-widget-skill)).
-  - [`skills/telegram-skills/`](skills/telegram-skills/tg-widgets/SKILL.md) — Bot API 10.3/10.4 widgets, rich messages, operator cards, polls, and rate-limit ops ([upstream](https://github.com/serejaris/telegram-skills)).
-  - [`skills/superpowers/`](skills/superpowers/README.md) — Superpowers engineering skills suite ([upstream](https://github.com/obra/superpowers)).
+## Quick Commands
 
-## v1 Scope (Platform Foundation Only)
+```bash
+# Full verification gate (compile & validate all 14 widgets -> serverless lint -> all tests)
+npm run check
 
-1. Auto-created player accounts (`1,000` starting credits, `200`/day UTC claim, provably fair broke comeback round).
-2. Crash-safe, append-only double-entry credit ledger (`CHECK (balance >= 0)`, idempotency ops, `eligibility` tags for future cash-out separation).
-3. Private-chat Home HTML widget (`<= 3,800` B zlib, native Telegram light/dark theme).
-4. Universal Group Lobby + synced private-chat widget room engine + native `sendDice` sticker hook.
-5. `GamePlugin` registry proven end-to-end by a hidden `_selftest_flip` plugin (no player-facing games in v1).
-6. Global & per-group leaderboards and audited admin commands (`/admin`).
-7. Automated build (`scripts/build-widgets.mjs`), linter (`lint-project.mjs`), and real-SQLite (`node:sqlite`) local test harness.
+# Build specific widgets fast during iteration
+node scripts/build-widgets.mjs roulette poker home
+
+# Build a self-contained standalone HTML simulator (all 14 compiled widgets + real plugins)
+npm run simulator:html -- /tmp/nocasino_widget_simulator.html
+
+# Start local interactive simulator HTTP server
+npm run simulator
+
+# Deploy to Telegram Serverless
+npm run deploy
+```
+
+## Documentation Index
+
+- **[`AGENTS.md`](AGENTS.md)** — Mandatory platform rules, strict in-UI gameplay conventions, and verification gate for coding agents.
+- **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** — Complete architecture map: deployable files, update handlers, action prefixes (`h:`, `p:`, `r:`, `g:`), SQLite schema, room/ledger engine, fairness, widget pipeline, and testing harness.
+- **[`docs/ADDING_GAMES.md`](docs/ADDING_GAMES.md)** — Step-by-step `GamePlugin` & HTML widget authoring guide, QuickJS/CSS sandbox bans, and starter templates.
+- **[`skills/README.md`](skills/README.md)** — Vendored Telegram Serverless, Telegram Widget (`widget.py`), Bot UI, and Superpowers skills.
+- **[`docs/superpowers/`](docs/superpowers/)** — Original v1 design specification and TDD implementation plans.

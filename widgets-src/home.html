@@ -1,19 +1,20 @@
 <style>
-body{margin:0;padding:12px 14px max(10px,env(safe-area-inset-bottom));font-family:system-ui,sans-serif;font-size:13px;line-height:1.35;color:var(--tg-theme-text-color,#111);overflow:hidden}
+body{margin:0;padding:10px 12px max(10px,env(safe-area-inset-bottom));font-family:system-ui,sans-serif;font-size:13px;line-height:1.35;color:var(--tg-theme-text-color,#111);overflow:hidden}
 .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 .brand{font-weight:700;font-size:14px;letter-spacing:.2px}
 .usr{color:var(--tg-theme-hint-color,#777);font-size:12px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.card{background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.1));border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.card{background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.1));border-radius:10px;padding:9px 11px;margin-bottom:8px}
 .lbl{color:var(--tg-theme-hint-color,#777);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
-.bal{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0 6px}
+.bal{font-size:25px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0 6px}
 .badges{display:flex;flex-wrap:wrap;gap:6px}
 .bdg{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(127,127,127,.14);color:var(--tg-theme-text-color,#111)}
 .bdg.ok{color:var(--tg-theme-accent-text-color,#1a8d3f)}
 .bdg.cb{color:var(--tg-theme-button-color,#2481cc)}
 .msg{font-size:12px;color:var(--tg-theme-accent-text-color,#2481cc);margin:0 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sec{font-size:11px;font-weight:700;color:var(--tg-theme-subtitle-text-color,#666);text-transform:uppercase;letter-spacing:.4px;margin:8px 0 4px}
-.shelf{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
-.pill{font-size:11px;padding:3px 8px;border-radius:7px;background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.12));color:var(--tg-theme-text-color,#111)}
+.sec{font-size:11px;font-weight:700;color:var(--tg-theme-subtitle-text-color,#666);text-transform:uppercase;letter-spacing:.4px;margin:8px 0 5px}
+.shelf{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
+.pill{border:1px solid var(--tg-theme-section-separator-color,rgba(127,127,127,.22));font:700 11px/1.2 system-ui,sans-serif;padding:7px 4px;border-radius:9px;background:var(--tg-theme-secondary-bg-color,rgba(127,127,127,.14));color:var(--tg-theme-text-color,#111);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.pill:active{transform:scale(.96);opacity:.85}
 .muted{color:var(--tg-theme-hint-color,#777);font-size:12px}
 .list{display:flex;flex-direction:column;gap:4px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--tg-theme-section-separator-color,rgba(127,127,127,.16));font-size:12px}
@@ -27,7 +28,7 @@ body{margin:0;padding:12px 14px max(10px,env(safe-area-inset-bottom));font-famil
 .hide{display:none}
 </style>
 <div class="hd">
-  <span class="brand">nocasino</span>
+  <span class="brand">🎰 nocasino</span>
   <span class="usr" id="usr">Player</span>
 </div>
 <div class="card">
@@ -41,7 +42,7 @@ body{margin:0;padding:12px 14px max(10px,env(safe-area-inset-bottom));font-famil
 </div>
 <div class="msg hide" id="msg"></div>
 <div id="viewH">
-  <div class="sec">Games</div>
+  <div class="sec">Tap a Game to Play</div>
   <div class="shelf" id="games"></div>
   <div class="sec">Recent Ledger</div>
   <div class="list" id="txs"></div>
@@ -95,6 +96,11 @@ function renderList(box, rows, emptyTxt, isTop) {
   box.replaceChildren(...nodes);
 }
 
+function launchGame(id, bet) {
+  if (!id || !TW || !TW.request) return;
+  TW.request('p:' + String(id) + ':' + String(bet || 10));
+}
+
 function draw() {
   let s = null;
   try {
@@ -141,8 +147,16 @@ function draw() {
       gBox.replaceChildren(mk('span', 'muted', 'Games — Coming Soon'));
     } else {
       const pills = [];
-      for (let i = 0; i < games.length && i < 6; i += 1) {
-        pills.push(mk('span', 'pill', String(games[i])));
+      for (let i = 0; i < games.length && i < 12; i += 1) {
+        const entry = games[i];
+        const isArr = Array.isArray(entry);
+        const gid = isArr ? String(entry[0] || '') : '';
+        const lbl = isArr ? String(entry[1] || gid) : String(entry);
+        const bet = isArr && entry[2] ? Number(entry[2]) : 10;
+        const btn = mk('button', 'pill', lbl);
+        btn.type = 'button';
+        if (gid) btn.addEventListener('click', () => launchGame(gid, bet));
+        pills.push(btn);
       }
       gBox.replaceChildren(...pills);
     }

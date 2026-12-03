@@ -262,7 +262,10 @@ test('built widgets stay <= 3800B zlib, wire selftestFlipPlugin.widgetHtml, and 
   runWidgetCheck('widgets-src/poker.html', samplePokerSolo);
   const pkBuilt = runWidgetCheck('-', samplePokerSolo, POKER_HTML);
   assert.equal(pkBuilt.stats.compressed_bytes > 0 && pkBuilt.stats.compressed_bytes <= 3800, true);
-  assert.equal(pkBuilt.warnings.length, 0);
+  assert.deepEqual(
+    pkBuilt.warnings.filter((w) => w.rule !== 'js-requests'),
+    [],
+  );
   runWidgetCheck('-', samplePokerGroup, POKER_HTML);
   assert.match(POKER_HTML, /prefers-reduced-motion/);
 });

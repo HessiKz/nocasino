@@ -245,17 +245,47 @@ export default async function (message, ctx) {
       if (visible.length === 0) {
         await replyText(chatId, 'No games are enabled yet — coming soon!', threadId);
       } else {
-        const lines = visible.map((g) => `${g.emoji} ${g.name} (${g.minBet}–${g.maxBet}) · /play ${g.id} ${g.minBet}`);
+        const visibleSubset = visible.slice(0, 12);
+        const lines = visibleSubset.map((g) => `${g.emoji} ${g.name} (${g.minBet}–${g.maxBet}) · /play ${g.id} ${g.minBet}`);
         const quickButtons = isPrivate
-          ? visible.slice(0, 6).map((g) => ({
-              text: `${g.emoji} ${g.id === 'dice' ? 'Dice' : g.id === 'slots' ? 'Slots' : g.id === 'blackjack' ? 'Blackjack' : g.id === 'poker' ? 'Poker' : g.name} (${g.minBet})`,
-              callback_data: `p:${g.id}:${g.minBet}`,
-              style: 'primary',
-            }))
+          ? visibleSubset.map((g) => {
+              const shortName =
+                g.id === 'dice'
+                  ? 'Dice'
+                  : g.id === 'slots'
+                    ? 'Slots'
+                    : g.id === 'blackjack'
+                      ? 'BJ'
+                      : g.id === 'poker'
+                        ? 'Poker'
+                        : g.id === 'roulette'
+                          ? 'Roulette'
+                          : g.id === 'plinko'
+                            ? 'Plinko'
+                            : g.id === 'crash'
+                              ? 'Crash'
+                              : g.id === 'mines'
+                                ? 'Mines'
+                                : g.id === 'chicken'
+                                  ? 'Chicken'
+                                  : g.id === 'treasure'
+                                    ? 'Treasure'
+                                    : g.id === 'safe'
+                                      ? 'Safe'
+                                      : g.id === 'hilo'
+                                        ? 'Hi-Lo'
+                                        : g.name;
+              return {
+                text: `${g.emoji} ${shortName}`,
+                callback_data: `p:${g.id}:${g.minBet}`,
+                style: 'primary',
+              };
+            })
           : [];
+        const chunkSz = quickButtons.length > 6 ? 3 : 2;
         const quickRows = [];
-        for (let i = 0; i < quickButtons.length; i += 2) {
-          quickRows.push(quickButtons.slice(i, i + 2));
+        for (let i = 0; i < quickButtons.length; i += chunkSz) {
+          quickRows.push(quickButtons.slice(i, i + chunkSz));
         }
         await replyText(
           chatId,
@@ -268,9 +298,47 @@ export default async function (message, ctx) {
       return;
     }
 
-    if (cmd === 'dice' || cmd === 'slots' || cmd === 'blackjack' || cmd === 'bj' || cmd === 'poker' || cmd === 'holdem') {
+    if (
+      cmd === 'dice' ||
+      cmd === 'slots' ||
+      cmd === 'blackjack' ||
+      cmd === 'bj' ||
+      cmd === 'poker' ||
+      cmd === 'holdem' ||
+      cmd === 'roulette' ||
+      cmd === 'rl' ||
+      cmd === 'plinko' ||
+      cmd === 'crash' ||
+      cmd === 'mines' ||
+      cmd === 'chicken' ||
+      cmd === 'chicken_road' ||
+      cmd === 'road' ||
+      cmd === 'treasure' ||
+      cmd === 'hunt' ||
+      cmd === 'safe' ||
+      cmd === 'vault' ||
+      cmd === 'hilo' ||
+      cmd === 'higher' ||
+      cmd === 'hl'
+    ) {
+      const resolvedGameId =
+        cmd === 'bj'
+          ? 'blackjack'
+          : cmd === 'holdem'
+            ? 'poker'
+            : cmd === 'rl'
+              ? 'roulette'
+              : cmd === 'chicken_road' || cmd === 'road'
+                ? 'chicken'
+                : cmd === 'hunt'
+                  ? 'treasure'
+                  : cmd === 'vault'
+                    ? 'safe'
+                    : cmd === 'higher' || cmd === 'hl'
+                      ? 'hilo'
+                      : cmd;
       await launchGameCommand({
-        gameId: cmd === 'bj' ? 'blackjack' : cmd === 'holdem' ? 'poker' : cmd,
+        gameId: resolvedGameId,
         betArg: args[0],
         tgId,
         chatId,

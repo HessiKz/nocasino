@@ -1,0 +1,67 @@
+<style>
+body{margin:0;padding:8px 10px;font:13px/1.3 system-ui;color:var(--tg-theme-text-color,#111);overflow:hidden;--h:var(--tg-theme-hint-color,#777)}
+.h,.b,.f,.y{display:flex;justify-content:space-between;align-items:center}
+.h,.b,.c,.g{margin-bottom:5px}.t,.d,.p,.v,.e{font-weight:700}.t{font-size:14px}.r,.f{font:11px ui-monospace;color:var(--h)}
+.c{background:#0f172a;border:1.5px solid #fbbf2460;padding:7px 8px;color:#e2e8f0}
+.c.w{border-color:#34d399}.c.l{border-color:#f87171}.d,.v{font-size:12px}.d{color:#fde68a}
+.p{font-size:11px;padding:2px 8px;border-radius:9px;background:#38bdf838;color:#bae6fd}
+.p.w{background:#10b98142;color:#6ee7b7}.p.l{background:#ef444447;color:#fecaca}
+.s,.e,.x,.c{border-radius:8px}.s{width:100%;display:block}
+.y{gap:6px;margin-top:6px}.e{flex:1;border:0;padding:6px;font:700 12px system-ui;color:#fff;background:#0284c7;cursor:pointer}.q{background:#059669}.z{display:none}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-variant-numeric:tabular-nums}
+.x{background:var(--tg-theme-secondary-bg-color,#7f7f7f1a);padding:6px 8px}
+.K{font-size:10px;color:var(--h)}.w{color:#2e7d32}.l{color:#d93025}.n{color:#b45309}
+.f{border-top:1px solid var(--tg-theme-section-separator-color,#7f7f7f29);padding-top:5px}
+.a{fill:#1e293b}.o .a{fill:#172033}.k .a{fill:#065f46}.j .a{fill:#450a0a}.i .a{fill:#3b1522}
+.m{fill:#0f172a;stroke:#475569}.E{cursor:pointer}.E .m{stroke:#fbbf24}.k .m{fill:#059669;stroke:#6ee7b7}.j .m{fill:#991b1b;stroke:#fca5a5}
+.u{fill:#e2e8f0;font:800 7px system-ui}.E .u{fill:#fde68a}.k .u,.j .u{fill:#fff}
+</style>
+<div class="h"><span class="t">🐔 Chicken Road</span><span class="r" id="z0">#-</span></div>
+<div class="c" id="z1">
+  <div class="b"><span class="d" id="z2">8-Lane Highway</span><span class="p" id="z3">Pick Mode</span></div>
+  <svg class="s" viewBox="0 0 296 138">
+    <defs>
+      <g id="z4"><rect x="-8" y="-14" width="16" height="28" rx="4" stroke="#fff"/><rect x="-6" y="-6" width="12" height="10" rx="2" fill="#0f172a"/><path d="M-6 12h4v2h-4zm8 0h4v2h-4z" fill="#fde68a"/></g>
+      <g id="z5"><rect class="a" width="29" height="138"/><path d="M0 4v130" stroke="#fbbf24" stroke-dasharray="6"/><circle class="m" cx="14.5" cy="84" r="11"/><text class="u" x="14.5" y="87" text-anchor="middle"></text></g>
+    </defs>
+    <rect width="296" height="138" rx="7" fill="#1e293b"/><path d="M13 0v138" stroke="#15803d" stroke-width="26"/><path d="M28 0v138" stroke="#22c55e" stroke-width="4"/><path d="M279 0v138" stroke="#d97706" stroke-width="34"/><path d="M268 0v138" stroke="#78350f" stroke-width="12"/>
+    <path d="M265 0v138m6-132v132" stroke="#fde68a" stroke-width="6" stroke-dasharray="6"/>
+    <g id="z6"></g>
+    <g transform="translate(283,69)"><ellipse cy="10" rx="7" ry="2.5" fill="#78350f"/><path d="M0-12c6 0 8 8 8 15 0 5-3 7-8 7s-8-2-8-7c0-7 2-15 8-15z" fill="#fbbf24" stroke="#fde68a"/><ellipse cx="-2" cy="-4" rx="2" ry="3.5" fill="#fde68a"/></g>
+    <g id="z7"></g>
+    <g id="z8" transform="translate(15,84)"><ellipse cy="9" rx="7" ry="2" fill="#0f172a"/><path d="M-3 5l-1 4m7-4l1 4M9-5.5l5 1.7-5 1.8z" stroke="#fbbf24" fill="#fbbf24" stroke-width="1.8"/><path d="M-9 0l-4-4 2 6z" fill="#e2e8f0"/><ellipse rx="8.5" ry="6.5" fill="#fff"/><circle cx="5" cy="-4.5" r="4.8" fill="#fff"/><path d="M2-9c0-3 3-3 3 0 1-3 3-2 2 1z" fill="#ef4444"/><circle cx="7" cy="-5.5" r="1.1" fill="#0f172a"/></g>
+    <g id="z9"><circle r="3"/><circle r="3"/><circle r="3"/><circle r="3"/></g>
+  </svg>
+  <div class="y z" id="y0"><button class="e" id="y1"></button><button class="e q z" id="y2"></button></div>
+</div>
+<div class="g">
+  <div class="x"><div class="K">BET</div><div class="v" id="y3">0</div></div>
+  <div class="x"><div class="K">LANES</div><div class="v" id="y4">0/8</div></div>
+  <div class="x"><div class="K">MULT</div><div class="v" id="y5">1.00×</div></div>
+  <div class="x"><div class="K">PAYOUT</div><div class="v" id="y6">-</div></div>
+</div>
+<div class="f"><span id="y7">Provably Fair</span><span id="y8">Committed</span></div>
+<script>
+const T=window.TelegramWidget,$=i=>document.getElementById(i),M=Math,lG=$('z6').children,cG=$('z7').children,fX=$('z9').children,cY=[];
+let B=0,rf=0,I='',P='',L=0,C=0,X=15;
+const R=_=>{try{return matchMedia('(prefers-reduced-motion:reduce)').matches}catch{}},fm=n=>(+n||0).toLocaleString(),st=(i,t,c)=>{const e=$(i);e.textContent=t;if(c)e.className=c},F=(n,d)=>n.toFixed(d??1),mv=(e,x,y,a)=>e.setAttribute('transform','translate('+x+','+y+')'+(a||'')),pC=(x,y,a)=>mv($('z8'),F(x),F(y),a?' rotate('+F(a)+')':''),zr=_=>mv($('z9'),-99,-99),rq=a=>{if(I&&T&&T.request)T.request('g:'+I+':'+a)};
+function draw(){
+if(!B){B=1;zr();for(let i=0;i<8;i++){const g=$('z5').cloneNode(1);mv(g,30+i*29,0);if(!i)g.children[1].setAttribute('stroke','none');g.onclick=_=>{if(P==='play'&&i===L)rq('hop')};$('z6').appendChild(g);const cg=$('z4').cloneNode(1);cg.firstElementChild.setAttribute('fill',['#ef4444','#38bdf8','#f59e0b','#a855f7'][i%4]);mv(cg,44.5+i*29,-40);$('z7').appendChild(cg);cY.push(-40)}$('y1').onclick=_=>rq('hop');$('y2').onclick=_=>rq('cashout')}
+let s=0;try{s=JSON.parse(T&&T.chatData)}catch{}if(!s)return;
+const rd=s.rid||'',sm=rd&&rd===I,ph=s.ph||'setup',ln=+s.ln||0,cl=+s.cl||0,hz=s.hz||'',dn=ph==='done',mx=+s.mx||1,bt=+s.bet||0,py=+s.pay||0,d=s.df,w=s.win===1,v=d==='easy'?6:d==='med'?4:d==='hard'?3:d==='dare'?2:0,c=dn?(w?'w':'l'):'',K=cl||ln,tx0=K>7&&!cl?276:K?15.5+K*29:15,fx=sm?X:tx0,hop=sm&&(ln>L||cl!==C),hit=sm&&cl>0&&C===0,win=sm&&dn&&w&&hop,lp=M.floor(bt*mx),rm=R(),sc=i=>i>=ln&&(i%2<1||v<4),sx=(i,l,t)=>i?l+(i+'').slice(0,8):t;
+I=rd;P=ph;L=ln;C=cl;
+st('z0',rd?'#'+rd:'#-');st('z2',v?(v>5?'Easy':v>3?'Medium':v>2?'Hard':'Daredevil')+' · '+F(mx,2)+'×':'8-Lane Highway');$('z1').className='c '+c;
+st('z3',ph==='setup'?'Pick Mode':ph==='play'?(ln?'Lane '+ln+'/8':'Ready'):w?(ln>=8?'Golden Egg! +':'Cashed +')+fm(py):(cl?'SPLAT! Lane '+cl:'Timed Out'),'p '+c);
+st('y3',fm(bt));st('y4',ln+'/8');st('y5',F(mx,2)+'×','v '+(dn?c:ln?'n':''));st('y6',dn?(py>0?'+'+fm(py):0):ln?fm(lp):'-','v '+(dn?c:ln?'w':''));
+st('y7',sx(s.ss,'Seed ','Provably Fair'));st('y8',sx(s.sh,'Commit ','Committed'));
+$('y0').className=ph==='play'?'y':'y z';if(ph==='play'){st('y1','🐔 Hop Lane '+(ln+1));st('y2','💰 Cash Out '+fm(lp),'e q'+(ln?'':' z'))}
+for(let i=0;i<8;i++){const l1=i+1,cr=cl===l1,ok=l1<=ln,hzL=dn&&hz[i]==='1',nx=l1===ln+1&&ph==='play',m=v?M.min(100,M.max(1.05,M.floor(.97/((v-1)/v)**l1*100)/100)):0;lG[i].className.baseVal=cr?'j':ok?'k':hzL?'i':nx?'E':i%2?'o':'';lG[i].lastChild.textContent=cr?'✕':ok?'✓':m?(m>=10?F(m,0):F(m))+'×':l1;cY[i]=dn?(cl===l1?(hit&&!rm?-22:72):(hzL?32+(i%2)*14:-40)):(sc(i)?(cY[i]<-20||cY[i]>160?-20-(i*28)%85:cY[i]):-40)}
+if(rf){cancelAnimationFrame(rf);rf=0}zr();
+if(rm){X=tx0;pC(tx0,84,cl?70:0);for(let i=0;i<8;i++)mv(cG[i],44.5+i*29,cY[i]);return}
+if(hit||win)for(let i=0;i<4;i++)fX[i].setAttribute('fill',win?'#fbbf24':i%2?'#fff':'#fca5a5');
+let t0=0,lt=0;
+function step(nw){if(!t0)t0=lt=nw;const dt=M.min(.05,(nw-lt)/1000),e=nw-t0;lt=nw;let k=0,fu;if(hop){const u=M.min(1,e/360);X=fx+(tx0-fx)*u;pC(X,84-M.sin(u*3.14)*16,hit&&u>.7?(u-.7)*230:0);k=u<1}else{X=tx0;pC(tx0,84+(ph==='play'?M.sin(nw*.006)*1.5:0),cl?70:0)}if(hit||win){fu=M.min(1,e/650);mv($('z9'),0,0);for(let i=0;i<4;i++){const ag=i*1.57+(win?e*.003:0),rd0=(win?16:22)*fu;mv(fX[i],F(tx0+M.cos(ag)*rd0),F(80+M.sin(ag)*rd0),' scale('+F(1-fu*.7)+')')}if(fu<1)k=1;else zr()}for(let i=0;i<8;i++){if(!dn){if(sc(i)){cY[i]+=dt*(95+i*14);if(cY[i]>165)cY[i]=-28;k=1}}else if(hit&&cl===i+1){const hu=M.min(1,e/320);cY[i]=-22+94*(1-(1-hu)**3);if(hu<1)k=1}mv(cG[i],44.5+i*29,F(cY[i]))}rf=k?requestAnimationFrame(step):0}
+rf=requestAnimationFrame(step)}
+if(T){T.onEvent('chatDataChanged',draw);T.ready&&T.ready()}
+draw();
+</script>

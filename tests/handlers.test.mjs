@@ -32,7 +32,7 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
   const playMsgCall = apiCalls.find((c) => c.method === 'sendMessage' && /Dice Roll/i.test(c.params.text));
   assert.ok(playMsgCall);
   assert.equal(/Slot Machine/i.test(playMsgCall.params.text) && /Blackjack/i.test(playMsgCall.params.text), true);
-  assert.equal(playMsgCall.params.reply_markup.inline_keyboard.every((row) => row.length <= 2), true);
+  assert.equal(playMsgCall.params.reply_markup.inline_keyboard.every((row) => row.length <= 3), true);
   assert.equal(playMsgCall.params.reply_markup.inline_keyboard.flat().some((b) => b.callback_data === 'p:blackjack:10'), true);
 
   // Admin opens selftest group lobby -> second user clicks deep link /start j_<roomId>
@@ -85,16 +85,41 @@ test('/start sends Home Widget, /play announces no games yet, and /start j_<room
   );
   assert.equal(apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === 33 && /Texas Hold'em/i.test(c.params.caption || '')), true);
 
-  // Home quick-play rows form a 2x2 grid (4 visible games, max 2 buttons per row)
+  // /roulette, /plinko, /crash, /mines, /chicken, /treasure, /safe, /hilo shortcuts launch solo rooms
+  const shortcuts = [
+    ['/roulette 10', 34, /Roulette/i, 9],
+    ['/plinko 10', 35, /Plinko/i, 10],
+    ['/crash 10', 36, /Crash/i, 11],
+    ['/mines 10', 37, /Mines/i, 12],
+    ['/chicken 10', 38, /Chicken Road/i, 13],
+    ['/treasure 10', 39, /Treasure Hunt/i, 14],
+    ['/safe 10', 40, /Crack the Safe/i, 15],
+    ['/hilo 10', 41, /Higher or Lower/i, 16],
+  ];
+  for (const [text, uid, captionRe, updateId] of shortcuts) {
+    apiCalls.length = 0;
+    await messageHandler(
+      { chat: { id: uid, type: 'private' }, from: { id: uid, first_name: `U${uid}` }, text },
+      { update: { update_id: updateId } },
+    );
+    assert.equal(
+      apiCalls.some((c) => c.method === 'sendWidget' && c.params.chat_id === uid && captionRe.test(c.params.caption || '')),
+      true,
+      `Expected ${text} shortcut to launch widget`,
+    );
+  }
+
+  // Home widget puts all 12 games inside chatData.g as clickable [id, label, minBet] buttons (NO game under-buttons!)
   const { buildHomePayload } = await import('lib/home');
   const homePayload = await buildHomePayload(10, { tab: 'h' });
   const quickRows = homePayload.replyMarkup.inline_keyboard.filter((row) =>
     row.some((btn) => btn.callback_data?.startsWith('p:')),
   );
-  assert.equal(quickRows.length, 2);
-  assert.equal(quickRows.every((row) => row.length === 2), true);
-  assert.equal(quickRows.flat().some((b) => b.callback_data === 'p:blackjack:10'), true);
-  assert.equal(quickRows.flat().some((b) => b.callback_data === 'p:poker:10'), true);
+  assert.equal(quickRows.length, 0);
+  assert.equal(homePayload.chatData.g.length, 12);
+  assert.equal(homePayload.chatData.g.some((g) => Array.isArray(g) && g[0] === 'blackjack' && g[2] === 10), true);
+  assert.equal(homePayload.chatData.g.some((g) => Array.isArray(g) && g[0] === 'poker' && g[2] === 10), true);
+  assert.equal(homePayload.chatData.g.some((g) => Array.isArray(g) && g[0] === 'roulette' && g[2] === 10), true);
 
   // When no visible games are enabled (e.g. hidden flags), /play shows coming-soon message
   const { listVisibleGames } = await import('lib/games/registry');

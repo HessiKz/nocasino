@@ -1,50 +1,48 @@
-# Agent Handoff Instructions (`nocasino`)
+# Agent Instructions (`nocasino`)
 
-This repository contains the complete design specification, TDD implementation plan, and vendored reference skills for building the **`nocasino` v1 platform foundation** (a Telegram social-casino superapp hosted on Telegram Serverless with Bot API 10.4 HTML widgets).
+`nocasino` is a Telegram social-casino superapp hosted on **Telegram Serverless** (`cloud.telegram.org`) using **Bot API 10.4+ interactive HTML Widgets** (`sendWidget`, `editMessageWidgetData`, `widget_query` / `answerWidgetQuery`), with **12 playable games** (`10` provably fair HTML widget games + `2` fun-only native `🎲`/`🎰` sticker games), a provably fair commit-reveal engine, an append-only double-entry SQLite ledger, group multiplayer lobbies, and a zero-eval standalone HTML widget simulator.
 
-## Mandatory Reading Order (Before Writing Any Code)
+## Fast Onboarding Reading Order (Before Writing Code)
 
-1. **Design Specification:** [`docs/superpowers/specs/2026-11-30-nocasino-platform-design.md`](docs/superpowers/specs/2026-11-30-nocasino-platform-design.md)
-2. **Implementation Plan (10 TDD Tasks):** [`docs/superpowers/plans/2026-11-30-nocasino-platform.md`](docs/superpowers/plans/2026-11-30-nocasino-platform.md)
+1. **System Architecture & Module Map:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — start here to locate every handler, action prefix, schema table, room lifecycle hook, game plugin, and simulator script without scanning the repo.
+2. **Adding / Modifying Games & Widgets:** [`docs/ADDING_GAMES.md`](docs/ADDING_GAMES.md) — exact `GamePlugin` contract, in-UI `TelegramWidget.request()` rules, sandbox bans, and deployment checklist.
 3. **Vendored Skills & Validators Index:** [`skills/README.md`](skills/README.md)
    - Telegram Serverless runtime & linter: `skills/telegram-serverless/SKILL.md` + `references/runtime.md`
    - Telegram HTML Widgets validator & rules: `skills/telegram-widget/SKILL.md` + `scripts/widget.py`
-   - Telegram Bot API 10.3/10.4 widgets & rich messages: `skills/telegram-skills/tg-widgets/SKILL.md` + `tg-rich-messages/SKILL.md` + `tg-bot-ops/SKILL.md`
-   - Telegram Bot UI design, screens, keyboards, widget design system & Bot API 10.5 lookup: `skills/telegram-bot-ui/SKILL.md` + `references/floor.md` + `references/widget-design-system.md`
-   - Superpowers workflow: `skills/superpowers/skills/`
-4. **Adding New Games (`GamePlugin` & Widget Guide):** [`docs/ADDING_GAMES.md`](docs/ADDING_GAMES.md)
-5. **Interactive Widget Simulator:** [`docs/widget-simulator.html`](docs/widget-simulator.html)
+   - Telegram Bot API 10.3/10.4 widgets & rich messages: `skills/telegram-skills/tg-widgets/SKILL.md` + `tg-rich-messages/SKILL.md`
+   - Telegram Bot UI patterns & Bot API 10.5 lookup: `skills/telegram-bot-ui/SKILL.md`
+4. **Original v1 Platform Spec (Historical Context):** [`docs/superpowers/specs/2026-11-30-nocasino-platform-design.md`](docs/superpowers/specs/2026-11-30-nocasino-platform-design.md)
 
-## Required Execution Workflow
+## Non-Negotiable Platform & UX Rules
 
-Execute [`docs/superpowers/plans/2026-11-30-nocasino-platform.md`](docs/superpowers/plans/2026-11-30-nocasino-platform.md) task-by-task using:
-- **`skills/superpowers/skills/subagent-driven-development/SKILL.md`** (recommended when subagents are available), OR
-- **`skills/superpowers/skills/executing-plans/SKILL.md`** (inline execution).
-
-Follow `test-driven-development` (red -> green -> commit per task) and `verification-before-completion` (evidence from running commands before claiming success).
-
-## Non-Negotiable Platform Rules
-
-1. **Deployable paths only:** `schema.js`, `lib/**/*.js`, flat `handlers/<update_type>.js`. Keep build/test scripts in `scripts/*.mjs` and `tests/**/*.mjs` (no stray `.js` files in root).
+1. **Deployable paths only:** `schema.js`, `lib/**/*.js`, flat `handlers/<update_type>.js` (`message.js`, `callback_query.js`, `widget_query.js`). Keep build, simulator, and test scripts in `scripts/*.mjs` and `tests/**/*.mjs` (never leave stray `.js` files in root).
 2. **Bare imports only in deployed code:** `'sdk'`, `'sdk/db'`, `'schema'`, `'lib/<path>'`. Never use `./`, `../`, `.js` extensions, `require()`, runtime npm packages, Node built-ins, `Buffer`, `process.env`, or `setTimeout`/`setInterval`.
 3. **SQLite rules (`schema.js`):** All `db` calls are `async`; never use `.references()` or `foreignKey()`; use 64-bit integer IDs and plain numeric timestamps; never rely on undocumented `db.transaction()`.
-4. **Widget sandbox & budgets:** Every widget in `widgets-src/*.html` must compile to `<= 3,800` B zlib (`4,096` B hard max), render cleanly at `320×560 px` without scrolling, keep `chat_data <= 1,024` B (sanitized against URLs), and exit `0` under `python3 -B skills/telegram-widget/scripts/widget.py check`.
-5. **Inline button styles:** Only `'primary'`, `'success'`, `'danger'`, or omitted — never `style: 'disabled'`.
-6. **Fun-only sticker isolation:** Future `🎲`/`🎰` sticker plugins (`kind: 'sticker'`) must always enforce `cashoutEligible: false`.
-7. **Secrets safety:** Never commit `.tgcloud/` credentials or bot tokens.
-8. **Mandatory UI screenshots:** On every UI change or feature added (HTML widgets, game views, cards, or interactive previews), render fresh PNG screenshots of the working UI across key states (e.g. via `python3 -B skills/telegram-widget/scripts/widget.py render` in light & dark themes, or headless browser for web UIs), visually verify them, and embed the screenshots directly in your response to the user.
-9. **Keep the interactive simulator in sync:** After any game or widget change (`widgets-src/*.html`, `lib/games/*.js`, `lib/home.js`, or `handlers/message.js` `/play` layout):
-   - Run `npm run build:widgets` and copy the exact compiled `HTML` and `ZLIB_BYTES` from `lib/widgets/<name>.js` into `docs/widget-simulator.html` (`*_HTML` constants & header subtitle).
-   - Sync Home `GAMES` pills and 2-per-row `homeButtons` layout to match `lib/home.js` / `lib/actions.js`.
-   - Add or update game tabs, toolbars, rules, `chatDataChanged` transitions, Retry buttons, and fairness/sticker-isolation proof panels in `docs/widget-simulator.html`.
-   - Verify `docs/widget-simulator.html` in headless Chromium (`0` console/page errors, `full_page=True` screenshots).
+4. **Strict In-UI Gameplay Rule (Bot API 10.4 `widget_query`):**
+   - **All in-game actions MUST happen inside the HTML widget UI** via `TelegramWidget.request('g:' + rid + ':' + act)` (and `sendWidget` must pass `allow_queries: true`).
+   - **Inline buttons below a game widget (`getActionButtons`) MUST ONLY configure setup/mode/quantity/risk/leverage, buy chips (`extraWager`), or offer post-round `🔄 Retry (<bet>)`** — NEVER play the game itself (`getActionButtons` returns `[]` during active play for Mines, Treasure Hunt, Crack the Safe, Chicken Road, Crash post-mode, Higher or Lower, Plinko, and Texas Hold'em; Roulette returns only chip buy-in buttons `+25 Chips` / `+50 Chips`).
+   - **Home menu (`lib/home.js` + `widgets-src/home.html`):** All games launch directly via clickable buttons **inside** the Home widget (`TelegramWidget.request('p:<gameId>:<bet>')`). Never put game-launch buttons underneath the Home widget (only utility buttons like Daily, Comeback, Leaderboard, Refresh belong below).
+5. **Widget sandbox & budgets:** Every widget in `widgets-src/*.html` must compile to **`<= 3,800` B zlib** (`4,096` B hard max), render cleanly at **`320×560` px** without scrolling (`overflow: hidden`), keep **`chat_data <= 1,024` B** (URL-sanitized via `sanitizeWidgetText`), avoid banned QuickJS/CSS patterns (`innerHTML`, `const D=document`, dynamic `obj[k]`, `'a'+'b'` string splice, 3D transforms, `<input>`/`<form>`, unsupported `T.HapticFeedback` members), and pass `python3 -B skills/telegram-widget/scripts/widget.py check` (`ok: true`, zero errors, zero warnings other than `js-requests`).
+6. **Inline button styles:** Only `'primary'`, `'success'`, `'danger'`, or omitted — never `style: 'disabled'`.
+7. **Fun-only sticker isolation:** Native `🎲`/`🎰` sticker plugins (`kind: 'sticker'`) must enforce `cashoutEligible: false` and `widgetHtml: null` (`eligibility: 'fun_only'`).
+8. **Provably fair secrecy:** Never expose `room.serverSeed` in `formatWidgetData()` or `formatGroupSummary()` while a room is active. Always use `fair.nextInt(max)` (never `Math.random()`).
+9. **Secrets safety:** Never commit `.tgcloud/` credentials or bot tokens. (`.tgcloud/capabilities.json` is gitignored and only caches Telegram's public handler capabilities list for offline linting.)
+10. **Simulator sync & mandatory UI screenshots:** Whenever any widget or game logic changes:
+    - Rebuild widgets (`npm run build:widgets`) and sync the standalone simulator (`npm run simulator:html <out.html>`).
+    - Verify visually in headless Playwright or `python3 -B skills/telegram-widget/scripts/widget.py render` (assert `0` console/page errors, `0` truncated buttons), inspect every PNG with `view_file`, and embed fresh screenshots in your response.
 
 ## Verification Gate
 
-Once Tasks 1–10 are complete, this single command must pass with exit code `0` and zero errors:
+Before claiming any task complete, run:
 
 ```bash
 npm run check
 ```
 
-(`build:widgets` -> `node skills/telegram-serverless/scripts/lint-project.mjs . --offline` -> `node --test --import ./tests/helpers/loader.mjs tests/*.test.mjs`)
+(`node scripts/build-widgets.mjs` → `node skills/telegram-serverless/scripts/lint-project.mjs . --offline` → `node --test --import ./tests/helpers/loader.mjs tests/*.test.mjs`). Must exit `0` with `0` lint errors/warnings and `100%` passing tests.
+
+To build only specific widgets during iteration:
+
+```bash
+node scripts/build-widgets.mjs roulette poker
+```

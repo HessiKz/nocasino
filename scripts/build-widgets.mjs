@@ -78,9 +78,24 @@ function main() {
   if (!fs.existsSync(SRC_DIR)) {
     throw new Error(`Missing source directory: ${SRC_DIR}`);
   }
-  const files = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.html')).sort();
-  if (files.length === 0) {
+  const allFiles = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.html')).sort();
+  if (allFiles.length === 0) {
     throw new Error(`No .html files found in ${SRC_DIR}`);
+  }
+
+  const cliArgs = process.argv.slice(2).filter(Boolean);
+  let files = allFiles;
+  if (cliArgs.length > 0) {
+    const requested = [...new Set(cliArgs.map((arg) => {
+      const base = path.basename(arg);
+      return base.endsWith('.html') ? base : `${base}.html`;
+    }))];
+    for (const reqFile of requested) {
+      if (!allFiles.includes(reqFile)) {
+        throw new Error(`Widget source not found in ${SRC_DIR}: ${reqFile}`);
+      }
+    }
+    files = allFiles.filter((f) => requested.includes(f));
   }
 
   fs.mkdirSync(OUT_DIR, { recursive: true });

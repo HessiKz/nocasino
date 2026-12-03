@@ -40,11 +40,12 @@ Every plugin must pass `registerGame(plugin)` in `lib/games/registry.js`.
 
 ### 2.2 Required Methods (All 6 Must Be Functions)
 
-#### 1) `createInitialState({ room, players, fair })`
+#### 1) `createInitialState({ room, players, fair, nowMs })`
 Called once when a solo room starts (`createSoloRoom`) or when a group lobby starts (`startRoom`).
 - `room`: `{ roomId, gameId, mode: 'solo' | 'group', bet, pot, seedHash, clientSeed, status: 'active', ... }`
 - `players`: array sorted by `seat` (`0 .. n-1`), each `{ tgId, displayName, seat, dmChatId, ... }`
 - `fair`: `{ nextInt(max: number): number, getNonce(): number }`
+- `nowMs`: current epoch timestamp in ms (used by time-based games such as Live Crash).
 - **Returns:** `{ state, privateStates? }`
   - `state`: JSON-serializable public room state persisted to `rooms.state_json`.
   - `privateStates` (optional): `{ [tgId]: anyJsonObject }` persisted per player to `room_players.private_json` (use for hidden hole cards, secret mine coordinates, or private boards).
@@ -52,6 +53,7 @@ Called once when a solo room starts (`createSoloRoom`) or when a group lobby sta
 
 #### 2) `getActionButtons({ state, player, room })`
 Called per player (for `'widget'` games) or for Seat 0 on the group card (for `'sticker'` games in `startRoom`).
+- **Strict In-UI Gameplay Rule:** For `'widget'` games, **all actual gameplay actions must be triggered inside the HTML widget via `TelegramWidget.request('g:' + roomId + ':' + action)`** (routed through `handlers/widget_query.js` with `allow_queries: true`). Use `getActionButtons()` **only** for pre-game configuration (mine count, difficulty, risk/mode, vault tier) or chip buy-ins (`extraWager`), and return `[]` during active play.
 - `player`: `{ tgId, seat, displayName, ... }` (never trust unvalidated client state; check `state.phase` and `player?.tgId`).
 - **Returns:** `Array<Array<{ text: string, action: string, style?: 'primary' | 'success' | 'danger' }>>`
   - Validated by `validateActionButtons(rows)` in `lib/games/registry.js`.
@@ -59,21 +61,23 @@ Called per player (for `'widget'` games) or for Seat 0 on the group card (for `'
   - `action`: `1–20` printable ASCII chars (`/^[\x20-\x7E]{1,20}$/`). Dispatched via `callback_data: "g:<roomId>:<action>"`.
   - `style`: `'primary'`, `'success'`, `'danger'`, or omitted. **Never** use `'disabled'` or `'secondary'` — omit unavailable buttons instead (return `[]` when not this player's turn or game is settled).
 
-#### 3) `handleAction({ state, privateState, player, action, fair, diceValue? })`
-Called by `handleRoomAction()` in `lib/rooms.js` when a player taps `g:<roomId>:<action>`.
+#### 3) `handleAction({ state, privateState, player, action, fair, nowMs, diceValue? })`
+Called by `handleRoomAction()` in `lib/rooms.js` when a player triggers `g:<roomId>:<action>` (from either an in-widget `TelegramWidget.request()` via `handlers/widget_query.js` or an inline button via `handlers/callback_query.js`).
 - `state`: parsed `rooms.state_json`.
 - `privateState`: parsed `room_players.private_json` for the acting `player` (`{}` if unused).
 - `player`: acting player's `room_players` row (`{ tgId, seat, displayName, wager, dmChatId, ... }`).
 - `fair`: `{ nextInt(max), getNonce() }`. Every `fair.nextInt(max)` call automatically advances the nonce persisted to `rooms.nonce` using optimistic CAS (`WHERE state_json = prev AND nonce = prev`).
+- `nowMs`: current epoch timestamp in ms.
 - `diceValue`: `undefined` on initial call; populated (`1–6` for `🎲`/`🎯`/`🎳`, `1–5` for `🏀`/`⚽`, `1–64` for `🎰`) on the immediate second call after `requestDice`.
-- **Returns:** `{ ok: boolean, error?: string, state?: object, privateStates?: Record<number, object>, requestDice?: string, finished?: boolean, payoutPlan?: Array<{ tgId: number, amount: number, reason?: string }> }`
-  - If `ok: false`: `lib/actions.js` shows `res.error` as a callback alert toast; state is unchanged.
-  - If `requestDice` is set (e.g. `'🎲'`): `lib/rooms.js` calls `api.sendDice(...)` in the room's chat, then immediately calls `handleAction` a second time with `{ state: res.state ?? state, privateState, player, action, fair, diceValue }`.
+- **Returns:** `{ ok: boolean, error?: string, state?: object, privateStates?: Record<number, object>, extraWager?: number, extraWagerKey?: string, extraWagerNote?: string, requestDice?: string, finished?: boolean, payoutPlan?: Array<{ tgId: number, amount: number, reason?: string }> }`
+  - If `ok: false`: `lib/actions.js` shows `res.error` as a toast/alert; state is unchanged.
+  - If `extraWager > 0`: `lib/rooms.js` atomically debits `extraWager` from the acting player using idempotent `opKey = room:<roomId>:extra:<tgId>:<extraWagerKey>` and adds it to `room.pot` and `player.wager` (returning `{ ok: false, error: 'insufficient_funds' }` if the player cannot cover it). Always supply a unique `extraWagerKey` per betting step (e.g. `s${state.actSeq}` or `buy_${seq}_${tgId}`).
+  - If `requestDice` is set (e.g. `'🎲'`): `lib/rooms.js` calls `api.sendDice(...)` in the room's chat, then immediately calls `handleAction` a second time with `{ state: res.state ?? state, privateState, player, action, fair, nowMs, diceValue }`.
   - If `finished: true`: `lib/rooms.js` atomically marks the room `'settled'`, validates and aggregates `payoutPlan` (`tgId` safe integer, `amount` safe integer `>= 0`), credits winners via idempotent `opKey: "room:<roomId>:pay:<tgId>"`, persists `privateStates`, syncs all player widgets, and edits the group lobby card via `formatGroupSummary()`.
   - If `finished` is falsy: `lib/rooms.js` persists `nextState`, `nextNonce`, updated `privateStates`, sets `turnDeadlineMs = nowMs + plugin.turnTimeoutSec * 1000`, and updates all player widgets via `syncPlayerWidgets()`.
   - **Multi-turn AFK tracking:** Set `state.turnTgId` to the active player's `tgId` whenever waiting on a specific player. `handleRoomTimeout()` reads `state.turnTgId ?? state.players?.[0]?.tgId ?? ...` to pick `timedOutTgId`.
 
-#### 4) `handleTimeout({ state, timedOutTgId, fair })`
+#### 4) `handleTimeout({ state, timedOutTgId, fair, nowMs })`
 Called by `handleRoomTimeout()` in `lib/rooms.js` when a group player taps **Claim Timeout** (`r:x:<roomId>`) after `nowMs >= room.turnDeadlineMs` (solo rooms do not trigger `handleRoomTimeout`).
 - **Returns:** `{ state, finished?: boolean, payoutPlan?: Array<{ tgId, amount, reason? }>, privateStates?: Record<number, object>, note?: string }`
   - Typically forfeits `timedOutTgId` and awards `state.pot` (or splits pot / advances turn) cleanly.
@@ -83,7 +87,7 @@ Called on `startRoom`, `createSoloRoom`, non-finished `handleRoomAction`, `handl
 - `room`: has `serverSeed: null` while active; has the real `serverSeed` only after `status === 'settled'`.
 - **Returns:** Plain JSON-serializable object passed to `assertWidgetDataSize(data)` (`<= 1,024` UTF-8 bytes!).
 - **Required/Recommended Keys:**
-  - Keep keys short (`id`, `ph`, `b`, `pot`, `turn`, `win`, `pay`, `sh`, `ss`, etc.).
+  - Keep keys short (`id`/`rid`, `ph`, `b`/`bet`, `pot`, `turn`, `win`, `pay`, `sh`, `ss`, etc.).
   - `formatRoomDmCard()` (used for Rich-Card fallback when `sendWidget` is unavailable) inspects:
     - `turn === 1` (adds `"Your turn — choose an action below."` while active)
     - `pay` (`> 0` adds `"Your payout: +<pay> credits"`)
@@ -93,7 +97,7 @@ Called on `startRoom`, `createSoloRoom`, non-finished `handleRoomAction`, `handl
 
 #### 6) `formatGroupSummary({ state, players, room })`
 Called in three places:
-1. `startRoom()` for `kind: 'sticker'` active group card.
+1. `startRoom()` for `kind: 'sticker'` active group card and active `'widget'` group summary.
 2. `settleRoom()` for the final group result card.
 3. `formatRoomDmCard()` for the DM Rich-Card fallback (**note:** here `players` is `undefined`, so always write `(players || state.players)`!).
 - **Returns:** `{ title: string, lines: string[], footer?: string }`
@@ -104,33 +108,25 @@ Called in three places:
 
 Follow these steps in order using TDD:
 
-1. **Write the widget HTML template** at `widgets-src/<game-kebab>.html`.
-   - Test it with `python3 -B skills/telegram-widget/scripts/widget.py check widgets-src/<game-kebab>.html --chat-data '{...}'`.
+1. **Write the widget HTML template** at `widgets-src/<game-kebab>.html` with in-UI controls calling `TelegramWidget.request('g:' + rid + ':' + act)`.
+   - Test it with `python3 -B skills/telegram-widget/scripts/widget.py check widgets-src/<game-kebab>.html --chat-data '{...}'` (the non-blocking `js-requests` warning is expected because `handlers/widget_query.js` + `allow_queries: true` handle it).
 2. **Build & compile the widget module:**
    ```bash
-   npm run build:widgets
+   node scripts/build-widgets.mjs <game-kebab>
    ```
    This minifies `widgets-src/<game-kebab>.html`, runs `widget.py check`, enforces `<= 4,096 B` zlib (`<= 3,800 B` soft target), and generates `lib/widgets/<game-kebab>.js` exporting `HTML` and `ZLIB_BYTES`.
-3. **Write failing unit + integration tests first** in `tests/<game-kebab>.test.mjs` (covering `registerGame`, solo/group flow, fairness determinism, `serverSeed` non-leakage while active, `chat_data <= 1,024 B`, URL sanitization, timeout handling, and `widget.py check` on active + settled `formatWidgetData` payloads). Confirm red with `npm test`.
+3. **Write failing unit + integration tests first** in `tests/<game-kebab>.test.mjs` (covering `registerGame`, solo/group flow, fairness determinism, `serverSeed` non-leakage while active, `chat_data <= 1,024 B`, URL sanitization, timeout handling, `getActionButtons()` returning `[]` during play, and `widget.py check` filtering out only `js-requests`). Confirm red with `npm test`.
 4. **Implement the plugin** at `lib/games/<game-kebab>.js` importing `HTML` from `'lib/widgets/<game-kebab>'` and helpers from `'lib/sanitize'`. Keep it pure (zero `sdk` / `sdk/db` imports).
-5. **Register the plugin** in `lib/actions.js` inside `ensureBuiltinGames()`:
-   ```js
-   import { myGamePlugin } from 'lib/games/<game-kebab>';
-   // inside ensureBuiltinGames():
-   if (!getGame(myGamePlugin.id)) {
-     registerGame(myGamePlugin);
-   }
-   ```
-6. **Wire `/play <game> <bet>` launch in `handlers/message.js` (if adding the first visible game):**
-   - Currently `handlers/message.js` (`cmd === 'play'`) only lists `listVisibleGames()` and replies `"No games are enabled yet — coming soon!"` when empty (asserted by `tests/handlers.test.mjs`).
-   - When adding a visible (`hidden: false`) playable game, keep `/play` with no args listing visible games (or usage), and parse `/play <gameId> <bet>`:
-     - In private DM (`isPrivate`): call `createSoloRoom({ gameId, tgId, bet })` (for games with `minPlayers === 1`).
-     - In group/supergroup (`isGroup`): call `createGroupLobby({ gameId, hostTgId: tgId, chatId, threadId: threadId ?? null, bet })`, handling `dm_required` with an `Open Bot DM` URL button (`res.needsDmUrl`), matching `/admin selftest` in `handlers/message.js`.
+5. **Register the plugin & command aliases:**
+   - Import and register in `lib/actions.js` inside `ensureBuiltinGames()`.
+   - Add a short label in `lib/home.js` (`getShortGameLabel()`) if desired — the Home widget renders all visible games automatically as in-UI clickable buttons!
+   - Add optional slash-command shortcuts in `handlers/message.js` (e.g. `/mygame <bet>`). `/play <gameId> <bet>` works automatically for every registered visible game.
+6. **Sync the standalone widget simulator** (`scripts/build-widget-simulator.mjs`):
+   - Add the new widget/plugin entry, tab button (`tab<Name>`), and toolbar presets, then regenerate with `npm run simulator:html -- <out.html>`.
 7. **Run `npm test` and confirm green.**
-8. **Render light & dark UI screenshots** across key states (`active`/`pick`, `win`, `lose`, `timeout`) with `widget.py render`, inspect them visually via `view_file`, and fix any clipping or dark-mode contrast issues.
-9. **Sync the interactive simulator:** Update [`docs/widget-simulator.html`](widget-simulator.html) with the compiled `HTML` & `ZLIB_BYTES` from `lib/widgets/<game-kebab>.js`, Home `GAMES` pills/buttons, and game tab/toolbar/proof panel (`AGENTS.md` Rule 9).
-10. **Run the full verification gate:** `npm run check` (must exit `0` with `0 error(s), 0 warning(s)`).
-11. **Commit, push, and deploy** (see Sections 6 & 8).
+8. **Render light & dark UI screenshots** (or Playwright simulator screenshots) across active + settled states, inspect them visually via `view_file`, and fix any clipping or contrast issues.
+9. **Run the full verification gate:** `npm run check` (must exit `0` with `0 error(s), 0 warning(s)`).
+10. **Commit, push, and deploy** (see Sections 6 & 8).
 
 ---
 
@@ -164,7 +160,7 @@ Telegram renders widgets inside a QuickJS + strict HTML/CSS profile (`skills/tel
   - Allowed fonts only: `system-ui`, `sans-serif`, `serif`, `monospace`, `ui-sans-serif`, `ui-serif`, `ui-monospace`, `ui-rounded`.
   - Use Telegram CSS theme variables (`--tg-theme-text-color`, `--tg-theme-hint-color`, `--tg-theme-secondary-bg-color`, `--tg-theme-accent-text-color`, `--tg-theme-destructive-text-color`, `--tg-theme-section-separator-color`) and `light-dark(...)` so both light and dark themes look crisp.
 - **HTML/SVG bans (`tgwidget/check.py`):**
-  - No `<input>`, `<select>`, `<textarea>`, `<form>` inputs. Player actions come from Bot API `reply_markup` inline buttons (`getActionButtons`), while widget taps may trigger local replay/inspect animations with `TW.HapticFeedback.impactOccurred('light')`.
+  - No `<input>`, `<select>`, `<textarea>`, `<form>` inputs. Build interactive controls with `<button>` / clickable SVG/DOM elements calling `TelegramWidget.request('g:' + roomId + ':' + action)` (routed via `handlers/widget_query.js` when `allow_queries: true` is passed to `sendWidget`). Avoid calling `TW.HapticFeedback.*` methods since `widget.py` flags them as unsupported members.
   - No SVG `<clipPath>`, `<mask>`, `<pattern>`, `<filter>`, `<animate>` (SMIL), `<foreignObject>`, or `<image>`.
 
 ### 4.3 Building Sticker-Style 2D SVG Animations (Pattern from `widgets-src/selftest-flip.html`)
